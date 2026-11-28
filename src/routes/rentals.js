@@ -205,7 +205,7 @@ router.get('/stats', authenticate, async (req, res) => {
     );
 
     // 統計每種器材「期間內逐日最高同時占用張數」（2026-11-20 修正：原本是把重疊預約的張數直接加總，
-    // 不是同時出借數）。占用區間同數量管制：[借出日當天, 歸還日前一天]，歸還當天即可再借；逾期未還的至少占到今天。
+    // 不是同時出借數）。占用區間同數量管制：[借出日當天, 歸還日當天]（含歸還當天，當天無法再借出）；逾期未還的至少占到今天。
     const todayStr = dayjs().format('YYYY-MM-DD');
     const winEnd = dayjs(toDate).add(1, 'day').format('YYYY-MM-DD');   // 查詢區間 [fromDate, toDate] 的結束（不含）
     const stats = {};
@@ -382,7 +382,7 @@ router.post('/invoices/:id/void', authenticate, requireManagerOrStation, async (
 
 // ── 抱石墊數量管制（2026-11-20）──
 // 只管制抱石墊（岩盔、吊帶不管制）。各館常態數量（新竹 3、士林 4）；預約（待付款／已確認／已借出）就算占用數量，
-// 已歸還、已取消不算；歸還當天即可再借出（占用區間為「借出日當天起、到歸還日前一天」）。
+// 已歸還、已取消不算；歸還當天**仍算占用、無法再借出**（2026-11-28 使用者更正：原本歸還當天可再借；占用區間為「借出日當天起、到歸還日當天」）。
 // 同一期間占用張數（逐日取最高）加上本次要借的若超過常態數量：借出日須距今天至少 advanceDays（預設 14）天，
 // 否則 400 RENTAL_STOCK_EXCEEDED；兩週以上預約者允許，但標記 crashPadOverStock 供櫃檯調度。
 // 設定放獨立文件 systemSettings/rentalStock（器材設定頁儲存時整份覆蓋 rentalItems，放那裡會被洗掉）；讀不到用預設值。
@@ -397,10 +397,10 @@ async function getRentalStockConfig(db) {
     return { crashPad: { ...DEFAULT_RENTAL_STOCK.crashPad, ...(c.crashPad || {}), stockByGym: { ...DEFAULT_RENTAL_STOCK.crashPad.stockByGym, ...((c.crashPad || {}).stockByGym || {}) } } };
   } catch (e) { return DEFAULT_RENTAL_STOCK; }
 }
-// 占用區間 [借出日, 結束日)：歸還日當天已可再借；同日借還佔當天；已借出但逾期未還者至少佔到今天
+// 占用區間 [借出日, 結束日)＝借出日～歸還日（含歸還當天，結束日為歸還日隔天）；同日借還佔當天；已借出但逾期未還者至少佔到今天
 function occupiedRange(r, today) {
   const start = r.pickupDate;
-  let end = (r.returnDate && r.returnDate > start) ? r.returnDate : dayjs(start).add(1, 'day').format('YYYY-MM-DD');
+  let end = (r.returnDate && r.returnDate >= start) ? dayjs(r.returnDate).add(1, 'day').format('YYYY-MM-DD') : dayjs(start).add(1, 'day').format('YYYY-MM-DD');
   if (r.status === 'active' && end <= today) end = dayjs(today).add(1, 'day').format('YYYY-MM-DD');
   return { start, end };
 }

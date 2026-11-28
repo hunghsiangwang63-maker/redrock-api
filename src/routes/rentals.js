@@ -176,11 +176,22 @@ router.get('/crashpad-calendar', authenticate, async (req, res) => {
     for (const d of snap.docs) {
       const r = d.data();
       if (!['pending', 'confirmed', 'active', 'returned'].includes(r.status)) continue;
-      if (!r.pickupDate || !r.returnDate || r.returnDate < monthStart) continue;
+      if (!r.pickupDate || !r.returnDate) continue;
+      // 已登記歸還的以「系統登記的歸還日」（returnedAt 的台灣日期）為準，不用原定歸還日（2026-11-28 使用者要求；
+      // 例：邱敬㨗原定 11/30、11/28 已歸還 → 月曆只到 11/28）。不早於借出日。
+      let returnDate = r.returnDate;
+      if (r.status === 'returned' && r.returnedAt) {
+        const t = r.returnedAt.toDate ? r.returnedAt.toDate() : new Date(r.returnedAt);
+        if (!isNaN(t)) {
+          const actual = new Date(t.getTime() + 8 * 3600e3).toISOString().slice(0, 10);
+          returnDate = actual < r.pickupDate ? r.pickupDate : actual;
+        }
+      }
+      if (returnDate < monthStart) continue;
       const pad = (r.items || []).find(i => i.type === 'crashPad');
       const qty = pad ? Number(pad.quantity) || 0 : 0;
       if (!qty) continue;
-      rows.push({ id: d.id, gymId: r.gymId, memberName: r.memberName || '', quantity: qty, pickupDate: r.pickupDate, returnDate: r.returnDate, status: r.status, overStock: !!r.crashPadOverStock });
+      rows.push({ id: d.id, gymId: r.gymId, memberName: r.memberName || '', quantity: qty, pickupDate: r.pickupDate, returnDate, plannedReturnDate: r.returnDate, status: r.status, overStock: !!r.crashPadOverStock });
     }
     rows.sort((a, b) => a.pickupDate.localeCompare(b.pickupDate));
     res.json({ month, rentals: rows });

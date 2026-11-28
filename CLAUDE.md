@@ -1426,3 +1426,8 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - 🧭 **我對「11/27 取消」的理解（使用者尚未回覆是否正確）**：當成「把 11/27 這堂搬到 12/11」（最後一堂變 12/11、共 8 堂）；若本意是「11/27 取消、另外新增 12/4 與 12/11」總堂數會變 9 堂，需重做。
 - ⚠️ **沒動／遺留**：①9-11 的 `unlimitedPracticeEnd`（11/10）與 12-2 的 `unlimitedPracticeEnd`（2/9）沒改（原本就與場次不一致）②**9-11 班 11/20 那堂報名的 `gymAccessStart/End` 是 10/23～10/24（10/22 那次調整遺留，不是這次造成）**，11/20 已過去，未修。
 - 📌 **日後「兩門課互換日期／相同學員跨課」**：先查兩邊目前所有場次，避免同一位學員同天同時間重疊，再決定搬移順序；課程 `startDate／endDate` 要隨場次調整；入場資格日期要手動同步。
+
+## 目前進度（2026-11-28 續2）— Matthew Grant Allen 20261219 攀岩隊模擬賽報名費由現金改為轉帳（末五碼 44088）（純資料，無程式異動）
+- ✅ 使用者：「Matthew Grant Allen 模擬賽報名費改為轉帳，末五碼 44088」。會員 `403b6fe0…`（士林，同名僅一位），報名 `competitionRegistrations/c467666a-0df9-4ed0-9abb-84e44f5ec399`（賽事 `17443cf1-31e4-41eb-a74e-9e0dceb40278` 20261219 攀岩隊模擬賽，tier `other`，費用 400、保險 0）。**改前**：`paymentMethod:'cash'`、`paymentStatus:'pending'`、無 `bankLastFive`、**沒有轉帳單**、沒有交易。**改後**：`paymentMethod:'transfer'`、`bankLastFive:'44088'`、仍 `pending`（**未標已收款**），加 `paymentMethodChangeNote`；備份 `~/Documents/Codex/2026-10-23/3-4-app-app-redrocktaiwan-com/work/backup-comp-reg-allen.json`（非 repo 內）。改前先核對會員 id、現金、待收款才寫入。
+- 📌 **待辦頁呈現**：沒有轉帳單的比賽報名走 `competition_payment`（「比賽報名待收款」），`desc` 在轉帳且有末五碼時顯示「（末五碼 44088）」（11/11 起），士林待辦已確認顯示 `Matthew Grant Allen — 20261219 攀岩隊模擬賽 NT$400（末五碼 44088）`；櫃檯收到款後在待辦確認收款即可。**沒有建 `transferRecords`**（使用者沒給匯款銀行、日期，且原本就沒有轉帳單）；若之後要走「轉帳待確認」那條，需另建轉帳單（`orderType:'competition'`、`refId`＝報名 id）。
+- 📌 **日後「比賽報名付款方式改轉帳」**：先查該報名有沒有轉帳單與交易（有就要一起處理，避免現金補入／重複記帳），再改 `paymentMethod`／`bankLastFive`；已確認收款（`paymentStatus:'confirmed'`）的不要這樣直接改，要先看結帳與營收。

@@ -301,6 +301,11 @@ router.post('/:id/confirm', authenticate, checkPermission('rentals.manage'), asy
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 
+// 退押金「現金還是轉帳退回」（2026-11-28 使用者要求每次退押金都要問）：員工在歸還／補退視窗選 body.refundMethod：
+// 'cash'＝現金從抽屜退出 → 自動寫結帳加減項「－押金退還」；'transfer'＝轉帳退回 → 不寫（抽屜沒有現金流出）。
+// 沒帶 refundMethod（舊版畫面）＝沿用原行為（原付款方式是現金才寫）。
+const depositRefundIsCash = (r, refundMethod) => refundMethod === 'cash' ? true : (refundMethod === 'transfer' ? false : r.paymentMethod === 'cash');
+
 // ── POST /rentals/:id/return - 歸還確認（退押金） ──
 router.post('/:id/return', authenticate, checkPermission('rentals.manage'), async (req, res) => {
   try {
@@ -309,18 +314,20 @@ router.post('/:id/return', authenticate, checkPermission('rentals.manage'), asyn
     const snap = await ref.get();
     const r = snap.exists ? snap.data() : {};
     const willReturn = req.body.depositReturned !== false;
+    const refundCash = depositRefundIsCash(r, req.body.refundMethod);
     await ref.update({
       status: 'returned',
       depositReturned: willReturn,
+      ...(willReturn && Number(r.totalDeposit) > 0 ? { depositRefundMethod: refundCash ? 'cash' : 'transfer' } : {}),
       depositDeductNote: req.body.deductNote || null,
       returnedBy: req.staff.id, returnedByName: req.staff.name, returnedAt: new Date(), updatedAt: new Date(),
     });
     // 當場退押金（現金取出）→ 當日結帳加減項（−押金退還，部分退可於結帳頁改金額；冪等）；非現金付款不進現金加減項
-    if (willReturn && Number(r.totalDeposit) > 0 && !r.depositReturnAdjDone && r.paymentMethod === 'cash') {
+    if (willReturn && Number(r.totalDeposit) > 0 && !r.depositReturnAdjDone && refundCash) {
       try {
         await require('../services/paymentRecording').recordDepositMovement({
           gymId: r.gymId, sign: '-', type: '押金退還', amount: r.totalDeposit,
-          paymentMethod: r.paymentMethod,
+          paymentMethod: 'cash',
           note: `${r.memberName || ''} 器材押金退還${req.body.deductNote ? '（' + req.body.deductNote + '）' : ''}`.trim(),
         });
         await ref.update({ depositReturnAdjDone: true });
@@ -651,16 +658,18 @@ router.post('/:id/return-deposit', authenticate, checkPermission('rentals.manage
     const r = doc.data();
     if (r.status !== 'returned') return res.status(400).json({ error: 'INVALID_STATUS', message: '器材尚未歸還，請先確認歸還' });
     if (r.depositReturned) return res.status(400).json({ error: 'ALREADY_RETURNED', message: '押金已退回' });
+    const refundCash = depositRefundIsCash(r, req.body && req.body.refundMethod);
     await doc.ref.update({
       depositReturned: true,
+      ...(Number(r.totalDeposit) > 0 ? { depositRefundMethod: refundCash ? 'cash' : 'transfer' } : {}),
       depositReturnedBy: req.staff.name || req.staff.id, depositReturnedAt: new Date(), updatedAt: new Date(),
     });
     // 補退押金（現金取出）→ 當日結帳加減項（−押金退還，部分退可於結帳頁改金額；冪等）；非現金付款不進現金加減項
-    if (Number(r.totalDeposit) > 0 && !r.depositReturnAdjDone && r.paymentMethod === 'cash') {
+    if (Number(r.totalDeposit) > 0 && !r.depositReturnAdjDone && refundCash) {
       try {
         await require('../services/paymentRecording').recordDepositMovement({
           gymId: r.gymId, sign: '-', type: '押金退還', amount: r.totalDeposit,
-          paymentMethod: r.paymentMethod,
+          paymentMethod: 'cash',
           note: `${r.memberName || ''} 器材押金退還${r.depositDeductNote ? '（' + r.depositDeductNote + '）' : ''}`.trim(),
         });
         await doc.ref.update({ depositReturnAdjDone: true });

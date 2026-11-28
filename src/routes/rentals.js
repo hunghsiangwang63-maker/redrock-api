@@ -161,6 +161,32 @@ router.get('/my', authenticateAny, async (req, res) => {
 });
 
 // ── GET /rentals/stats - 備貨統計（指定日期段） ──
+// ── GET /rentals/crashpad-calendar?month=YYYY-MM - 抱石墊租借月曆（員工端「抱石墊月曆」分頁用）──
+// 回傳該月與抱石墊有重疊的所有預約（含已歸還；不含已取消／拒絕）：每筆一個抱石墊數量。
+// 以 pickupDate 單一欄位範圍查詢（借出到歸還最長約兩週，往前多撈 45 天）＋記憶體過濾，不需複合索引。
+router.get('/crashpad-calendar', authenticate, async (req, res) => {
+  try {
+    const month = String(req.query.month || dayjs().format('YYYY-MM'));
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'INVALID_MONTH', message: '月份格式不正確（YYYY-MM）' });
+    const monthStart = `${month}-01`;
+    const monthEnd = dayjs(monthStart).endOf('month').format('YYYY-MM-DD');
+    const lo = dayjs(monthStart).subtract(45, 'day').format('YYYY-MM-DD');
+    const snap = await getDb().collection('equipmentRentals').where('pickupDate', '>=', lo).where('pickupDate', '<=', monthEnd).get();
+    const rows = [];
+    for (const d of snap.docs) {
+      const r = d.data();
+      if (!['pending', 'confirmed', 'active', 'returned'].includes(r.status)) continue;
+      if (!r.pickupDate || !r.returnDate || r.returnDate < monthStart) continue;
+      const pad = (r.items || []).find(i => i.type === 'crashPad');
+      const qty = pad ? Number(pad.quantity) || 0 : 0;
+      if (!qty) continue;
+      rows.push({ id: d.id, gymId: r.gymId, memberName: r.memberName || '', quantity: qty, pickupDate: r.pickupDate, returnDate: r.returnDate, status: r.status, overStock: !!r.crashPadOverStock });
+    }
+    rows.sort((a, b) => a.pickupDate.localeCompare(b.pickupDate));
+    res.json({ month, rentals: rows });
+  } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
+});
+
 router.get('/stats', authenticate, async (req, res) => {
   try {
     const db = getDb();

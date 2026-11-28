@@ -179,14 +179,7 @@ router.get('/crashpad-calendar', authenticate, async (req, res) => {
       if (!r.pickupDate || !r.returnDate) continue;
       // 已登記歸還的以「系統登記的歸還日」（returnedAt 的台灣日期）為準，不用原定歸還日（2026-11-28 使用者要求；
       // 例：邱敬㨗原定 11/30、11/28 已歸還 → 月曆只到 11/28）。不早於借出日。
-      let returnDate = r.returnDate;
-      if (r.status === 'returned' && r.returnedAt) {
-        const t = r.returnedAt.toDate ? r.returnedAt.toDate() : new Date(r.returnedAt);
-        if (!isNaN(t)) {
-          const actual = new Date(t.getTime() + 8 * 3600e3).toISOString().slice(0, 10);
-          returnDate = actual < r.pickupDate ? r.pickupDate : actual;
-        }
-      }
+      const returnDate = effectiveReturnDate(r);
       if (returnDate < monthStart) continue;
       const pad = (r.items || []).find(i => i.type === 'crashPad');
       const qty = pad ? Number(pad.quantity) || 0 : 0;
@@ -206,13 +199,13 @@ router.get('/stats', authenticate, async (req, res) => {
     const toDate = to || dayjs().add(14, 'day').format('YYYY-MM-DD');
 
     let ref = db.collection('equipmentRentals')
-      .where('status', 'in', ['pending', 'confirmed', 'active']);
+      .where('status', 'in', ['pending', 'confirmed', 'active', 'returned']);   // 含已歸還：逐日占用要把已歸還的（借出日～系統登記歸還日）算進去
     if (gymId) ref = ref.where('gymId', '==', gymId);
     const snap = await ref.get();
 
     // 找出在查詢日期段內有重疊的租借
     const overlapping = snap.docs.map(d => d.data()).filter(r =>
-      r.pickupDate <= toDate && r.returnDate >= fromDate
+      r.pickupDate <= toDate && effectiveReturnDate(r) >= fromDate
     );
 
     // 統計每種器材「期間內逐日最高同時占用張數」（2026-11-20 修正：原本是把重疊預約的張數直接加總，
@@ -246,8 +239,8 @@ router.get('/stats', authenticate, async (req, res) => {
 
     // 待取件（今天要取的）
     const today = dayjs().format('YYYY-MM-DD');
-    const pickupToday = overlapping.filter(r => r.pickupDate === today);
-    const returnToday = overlapping.filter(r => r.returnDate === today);
+    const pickupToday = overlapping.filter(r => r.status !== 'returned' && r.pickupDate === today);
+    const returnToday = overlapping.filter(r => r.status !== 'returned' && r.returnDate === today);
 
     res.json({ stats: Object.values(stats), pickupToday, returnToday, from: fromDate, to: toDate, total: overlapping.length });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
@@ -415,10 +408,24 @@ async function getRentalStockConfig(db) {
     return { crashPad: { ...DEFAULT_RENTAL_STOCK.crashPad, ...(c.crashPad || {}), stockByGym: { ...DEFAULT_RENTAL_STOCK.crashPad.stockByGym, ...((c.crashPad || {}).stockByGym || {}) } } };
   } catch (e) { return DEFAULT_RENTAL_STOCK; }
 }
+// 有效歸還日：已登記歸還（status:'returned'）的以「系統登記歸還日」（returnedAt 的台灣日期）為準，不用原定歸還日
+// （2026-11-28 使用者要求：數量管制、備貨統計、月曆都以系統登記的已歸還日為準）；其餘用原定歸還日。不早於借出日。
+function effectiveReturnDate(r) {
+  if (r.status === 'returned' && r.returnedAt) {
+    const t = r.returnedAt.toDate ? r.returnedAt.toDate() : new Date(r.returnedAt);
+    if (!isNaN(t)) {
+      const actual = new Date(t.getTime() + 8 * 3600e3).toISOString().slice(0, 10);
+      return actual < r.pickupDate ? r.pickupDate : actual;
+    }
+  }
+  return r.returnDate;
+}
 // 占用區間 [借出日, 結束日)＝借出日～歸還日（含歸還當天，結束日為歸還日隔天）；同日借還佔當天；已借出但逾期未還者至少佔到今天
+// 已歸還的預約也算占用「借出日～系統登記歸還日」（過去的日子，備貨統計要算進去；歸還日之後的日子已釋出給別人預約）
 function occupiedRange(r, today) {
   const start = r.pickupDate;
-  let end = (r.returnDate && r.returnDate >= start) ? dayjs(r.returnDate).add(1, 'day').format('YYYY-MM-DD') : dayjs(start).add(1, 'day').format('YYYY-MM-DD');
+  const rd = effectiveReturnDate(r);
+  let end = (rd && rd >= start) ? dayjs(rd).add(1, 'day').format('YYYY-MM-DD') : dayjs(start).add(1, 'day').format('YYYY-MM-DD');
   if (r.status === 'active' && end <= today) end = dayjs(today).add(1, 'day').format('YYYY-MM-DD');
   return { start, end };
 }
@@ -430,7 +437,7 @@ async function computeCrashPadAvailability(db, { gymId, pickupDate, returnDate, 
   const today = dayjs().format('YYYY-MM-DD');
   if (!Number.isFinite(stock) || !pickupDate) return { controlled: false };
   const reqRange = occupiedRange({ pickupDate, returnDate, status: 'pending' }, today);
-  const snap = await db.collection('equipmentRentals').where('status', 'in', ['pending', 'confirmed', 'active']).get();
+  const snap = await db.collection('equipmentRentals').where('status', 'in', ['pending', 'confirmed', 'active', 'returned']).get();
   const booked = {}, bookedAll = {};   // booked：本館每日占用；bookedAll：兩館合計每日占用（硬上限用）
   snap.forEach(d => {
     if (d.id === excludeId) return;

@@ -221,7 +221,7 @@ router.get('/stats', authenticate, async (req, res) => {
         const st = stats[item.type];
         const n = Number(item.quantity) || 0;
         st.sumQuantity += n;
-        st.records.push({ memberName: r.memberName, quantity: n, pickupDate: r.pickupDate, returnDate: r.returnDate, status: r.status, gymId: r.gymId, crashPadOverStock: !!r.crashPadOverStock });
+        st.records.push({ memberName: r.memberName, quantity: n, pickupDate: r.pickupDate, returnDate: effectiveReturnDate(r), plannedReturnDate: r.returnDate, status: r.status, gymId: r.gymId, crashPadOverStock: !!r.crashPadOverStock });
         for (let d = dayjs(lo); d.format('YYYY-MM-DD') < hi; d = d.add(1, 'day')) {
           const k = d.format('YYYY-MM-DD');
           st._all[k] = (st._all[k] || 0) + n;

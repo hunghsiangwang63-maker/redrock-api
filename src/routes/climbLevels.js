@@ -14,6 +14,7 @@ const express = require('express');
 const router = express.Router();
 const { v4: uuidv4 } = require('uuid');
 const { authenticate, authenticateAny } = require('../middleware/auth');
+const { checkMemberOwnership } = require('../utils/memberOwnership');
 const { getDb } = require('../config/firebase');
 const { taiwanToday } = require('../utils/taiwanDate');
 const { isManagerRole } = require('../utils/roles');
@@ -176,8 +177,9 @@ router.get('/member/:memberId', authenticateAny, async (req, res) => {
     const db = getDb();
     const { memberId } = req.params;
     if (req.member && req.member.id !== memberId) {
-      const t = await db.collection('members').doc(memberId).get();
-      if (!t.exists || t.data().parentMemberId !== req.member.id) return res.status(403).json({ error: 'FORBIDDEN', message: '無權限查看' });
+      // 本人的子會員（含共同家長 coParentIds）；查無會員一律 403（與原行為相同）
+      const deny = await checkMemberOwnership(req.member, memberId, { onMissing: 403, message: '無權限查看' });
+      if (deny) return res.status(deny.status).json(deny.body);
     }
     // 決定顯示哪一個等級制：query.program 指定 → 目前正式學員所屬的 → 有考核紀錄的（最近一筆）→ 小蜘蛛人
     const spiderSvc = require('../services/spiderImportService');

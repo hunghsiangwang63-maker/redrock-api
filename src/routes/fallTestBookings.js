@@ -126,9 +126,12 @@ router.get('/my', authenticateMember, async (req, res) => {
   try {
     const db = getDb();
     const ids = [req.member.id];
-    const kids = await db.collection(COLLECTIONS.MEMBERS)
-      .where('parentMemberId', '==', req.member.id).get();
-    kids.forEach((d) => ids.push(d.id));
+    // 子會員＝主家長（parentMemberId）或共同家長（coParentIds）為本人者
+    const [kids, coKids] = await Promise.all([
+      db.collection(COLLECTIONS.MEMBERS).where('parentMemberId', '==', req.member.id).get(),
+      db.collection(COLLECTIONS.MEMBERS).where('coParentIds', 'array-contains', req.member.id).get(),
+    ]);
+    [...kids.docs, ...coKids.docs].forEach((d) => { if (!ids.includes(d.id)) ids.push(d.id); });
 
     const bookings = [];
     for (const group of chunk10(ids)) {

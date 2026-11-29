@@ -226,9 +226,14 @@ router.get('/pending', authenticateAny, async (req, res) => {
     // 一併納入「本人子女」被指定的待接收轉移（子帳號無法自行登入，由家長處理）
     let ids = [memberId];
     if (req.member?.id) {
-      const kids = await db.collection('members')
-        .where('parentMemberId', '==', req.member.id).where('isChildAccount', '==', true).get();
-      ids = ids.concat(kids.docs.map(d => d.id)).slice(0, 10); // Firestore 'in' 上限 10
+      // 主家長（parentMemberId）與共同家長（coParentIds）名下的子帳號
+      const [kids, coKids] = await Promise.all([
+        db.collection('members').where('parentMemberId', '==', req.member.id).where('isChildAccount', '==', true).get(),
+        db.collection('members').where('coParentIds', 'array-contains', req.member.id).get(),
+      ]);
+      const kidIds = new Set(kids.docs.map(d => d.id));
+      coKids.docs.forEach(d => { if (d.data().isChildAccount === true) kidIds.add(d.id); });
+      ids = ids.concat([...kidIds]).slice(0, 10); // Firestore 'in' 上限 10
     }
     const snap = await db.collection('ticketTransfers')
       .where('toMemberId', 'in', ids)

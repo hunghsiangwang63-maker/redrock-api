@@ -813,9 +813,11 @@ router.post('/registrations/:regId/cancel',
       if (!regDoc.exists) return res.status(404).json({ error: 'NOT_FOUND', message: '找不到報名記錄' });
       const reg = regDoc.data();
 
-      // 確認是本人取消（member token）
-      if (req.member && req.member.id !== reg.memberId)
-        return res.status(403).json({ error: 'FORBIDDEN', message: '無權限取消此報名' });
+      // 確認是本人或本人的子會員（家長代取消）——子會員帳號本身不能登入，家長才是操作者；
+      // 2026-11-29 修：原本只允許 req.member.id === reg.memberId，家長取消孩子的報名一律 403（何宇澄案）。
+      // 與同檔案的報名／查詢／修改報名一致，改用 checkMemberOwnership（員工端放行）。
+      const denyCancel = await checkMemberOwnership(req.member, reg.memberId, { onMissing: 403, message: '無權限取消此報名' });
+      if (denyCancel) return res.status(denyCancel.status).json(denyCancel.body);
       if (reg.status === 'cancelled')
         return res.status(400).json({ error: 'ALREADY_CANCELLED', message: '此報名已取消' });
 

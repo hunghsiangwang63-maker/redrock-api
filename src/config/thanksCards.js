@@ -28,12 +28,27 @@ const THANKSGIVING_PHRASES = {
 const THANKSGIVING_STICKERS = ['pumpkin', 'maple', 'ginkgo', 'acorn', 'wheat', 'pumpkin2', 'star', 'cranberry', 'maple2', 'pie', 'cocoa', 'candy', 'pumpkinpie', 'hat', 'sunflower', 'turkey', 'apple', 'greenpumpkin'];
 
 
+// 聖誕節（2026-12-15～12-28 寄送；收件匣到 2027-01-04）。句子為草稿，待使用者確認；id 與前端 seasons/christmas.jsx 一致。
+const CHRISTMAS_PHRASES = {
+  x1: '謝謝你，有你真好！', x2: '感謝你這一年的陪伴與鼓勵！', x3: '謝謝你教我攀岩！', x4: '感謝你的照顧與幫助！',
+  x5: '一起爬的日子好開心！', x6: '你是我最棒的岩友！', x7: '聖誕快樂，新的一年繼續一起爬！', x8: '祝你聖誕快樂，天天平安！',
+  x9: '今年的紅點，聖誕老公公幫你收！', x10: '願你今年的路線，都是 Flash！', x11: '放手爬，保護交給我！', x12: '今天的你比昨天更強！',
+  x13: '卡關沒關係，休息一下再來！', x14: '手抓緊，心放鬆，加油！', x15: '下一條紅點就是你的！', x16: '你笑著爬的樣子最棒！',
+  x17: '願新的一年，一路向上！', x18: '掉下來只是重來一次，再來！',
+};
+const CHRISTMAS_STICKERS = ['gift', 'bells', 'candycane', 'gingerbread', 'cocoa', 'mittens', 'tree', 'stocking', 'snowman', 'reindeer', 'penguin', 'snowglobe', 'ornament', 'star', 'wreath', 'candle', 'holly', 'cabin'];
+
 // 每一季：key、sendStart／sendEnd（含首尾，台灣日期）、inboxUntil（收件匣顯示到此日）、phrases（id→中文）、stickers（id 清單）
 const SEASONS = {
   thanksgiving: {
     key: 'thanksgiving',
     sendStart: '2026-11-22', sendEnd: '2026-11-29', inboxUntil: '2026-12-06',
     phrases: THANKSGIVING_PHRASES, stickers: THANKSGIVING_STICKERS,
+  },
+  christmas: {
+    key: 'christmas',
+    sendStart: '2026-12-15', sendEnd: '2026-12-28', inboxUntil: '2027-01-04',
+    phrases: CHRISTMAS_PHRASES, stickers: CHRISTMAS_STICKERS,
   },
 };
 

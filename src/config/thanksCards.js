@@ -28,7 +28,7 @@ const THANKSGIVING_PHRASES = {
 const THANKSGIVING_STICKERS = ['pumpkin', 'maple', 'ginkgo', 'acorn', 'wheat', 'pumpkin2', 'star', 'cranberry', 'maple2', 'pie', 'cocoa', 'candy', 'pumpkinpie', 'hat', 'sunflower', 'turkey', 'apple', 'greenpumpkin'];
 
 
-// 聖誕節（2026-12-15～12-28 寄送；收件匣到 2027-01-04）。句子為草稿，待使用者確認；id 與前端 seasons/christmas.jsx 一致。
+// 聖誕節（2026-12-21～12-27 寄送；收件匣到 2027-01-03）。句子為草稿，待使用者確認；id 與前端 seasons/christmas.jsx 一致。
 const CHRISTMAS_PHRASES = {
   x1: '謝謝你，有你真好！', x2: '感謝你這一年的陪伴與鼓勵！', x3: '謝謝你教我攀岩！', x4: '感謝你的照顧與幫助！',
   x5: '一起爬的日子好開心！', x6: '你是我最棒的岩友！', x7: '聖誕快樂，新的一年繼續一起爬！', x8: '祝你聖誕快樂，天天平安！',
@@ -47,7 +47,7 @@ const SEASONS = {
   },
   christmas: {
     key: 'christmas',
-    sendStart: '2026-12-15', sendEnd: '2026-12-28', inboxUntil: '2027-01-04',
+    sendStart: '2026-12-21', sendEnd: '2026-12-27', inboxUntil: '2027-01-03',
     phrases: CHRISTMAS_PHRASES, stickers: CHRISTMAS_STICKERS,
   },
 };

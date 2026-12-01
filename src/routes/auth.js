@@ -753,7 +753,8 @@ router.put('/member/password',
         passwordChangedAt: new Date(),
         updatedAt: new Date(),
       });
-      res.json({ success: true, message: '密碼已更新' });
+      // 改密碼後舊 token 全部失效（middleware/auth memberTokenRevoked）；本次回傳新 token 讓目前這台裝置繼續登入
+      res.json({ success: true, message: '密碼已更新', token: signToken({ memberId: member.id, type: 'member' }, '30d') });
     } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
   }
 );
@@ -785,6 +786,7 @@ router.post('/member/reset-password',
         passwordHash,
         resetPasswordToken: null,
         resetPasswordExpiry: null,
+        passwordChangedAt: new Date(),   // 舊 token 失效
         updatedAt: new Date(),
       });
       res.json({ success: true, message: '密碼已重設，請重新登入' });

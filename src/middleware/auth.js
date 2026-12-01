@@ -6,6 +6,15 @@ const { isManagerRole } = require('../utils/roles');
 // 就在回應標頭 X-Refreshed-Token 帶一張新的 30 天 token，會員端自動換上（只要 30 天內有使用就不必重新登入）。
 const MEMBER_TOKEN_TTL = '30d';
 const MEMBER_REFRESH_AFTER_SEC = 24 * 3600;
+// 改密碼後舊 token 失效：token 發出時間早於會員「最後改密碼時間」(passwordChangedAt) 就視為無效（秒為單位比較，同一秒內新發的 token 有效）。
+const memberTokenRevoked = (decoded, memberData) => {
+  try {
+    const ch = memberData && memberData.passwordChangedAt;
+    if (!ch || !decoded || !decoded.iat) return false;
+    const ms = ch.toDate ? ch.toDate().getTime() : (ch._seconds ? ch._seconds * 1000 : new Date(ch).getTime());
+    return !!ms && decoded.iat < Math.floor(ms / 1000);
+  } catch (e) { return false; }
+};
 const maybeRefreshMemberToken = (res, decoded) => {
   try {
     if (!decoded || decoded.type !== 'member' || !decoded.memberId || !decoded.iat) return;
@@ -198,6 +207,7 @@ const authenticateMember = async (req, res, next) => {
     if (!memberDoc.exists) {
       return res.status(401).json({ error: 'MEMBER_NOT_FOUND' });
     }
+    if (memberTokenRevoked(decoded, memberDoc.data())) return res.status(401).json({ error: 'INVALID_TOKEN', message: '密碼已變更，請重新登入' });
     req.member = { id: decoded.memberId, ...memberDoc.data() };
     maybeRefreshMemberToken(res, decoded);
     next();
@@ -220,6 +230,7 @@ const authenticateAny = async (req, res, next) => {
     if (decoded.type === 'member') {
       const memberDoc = await db.collection(COLLECTIONS.MEMBERS).doc(decoded.memberId).get();
       if (!memberDoc.exists) return res.status(401).json({ error: 'MEMBER_NOT_FOUND' });
+      if (memberTokenRevoked(decoded, memberDoc.data())) return res.status(401).json({ error: 'INVALID_TOKEN', message: '密碼已變更，請重新登入' });
       req.member = { id: decoded.memberId, ...memberDoc.data() };
       maybeRefreshMemberToken(res, decoded);
     } else if (decoded.staffId) {

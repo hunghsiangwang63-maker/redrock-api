@@ -419,7 +419,8 @@ router.get('/analytics/download', authenticate, requireManager, async (req, res)
     if (type === 'passes' || !type) {
       const snap = await db.collection(COLLECTIONS.MEMBER_PASSES).get();
       headers = ['序號','會員姓名','票種','狀態','開始日','到期日','館別','備註'];
-      rows = snap.docs.filter(d => d.data().status !== 'cancelled').map((d,i) => {
+      // 已取消、已過期的定期票不列入明細（2026-12-01 使用者指示）
+      rows = snap.docs.filter(d => d.data().status !== 'cancelled' && !(d.data().endDate < today)).map((d,i) => {
         const p = d.data();
         const status = p.status==='cancelled'?'已取消':p.endDate<today?'已過期':p.status==='active'?'有效':'其他';
         return [i+1, `"${p.memberName||''}"`, `"${p.passTypeName||''}"`, status, p.startDate||'', p.endDate||'', p.gymId||'', `"${p.note||''}"`].join(',');
@@ -469,7 +470,8 @@ router.get('/analytics/download', authenticate, requireManager, async (req, res)
     } else if (type === 'tickets') {
       const snap = await db.collection('singleEntryTickets').get();
       headers = ['序號','會員姓名','狀態','有效期限','使用日期','核發人','核發館別'];
-      rows = snap.docs.filter(d => d.data().status !== 'cancelled').map((d,i) => {
+      // 已取消、已過期的定期票不列入明細（2026-12-01 使用者指示）
+      rows = snap.docs.filter(d => d.data().status !== 'cancelled' && !(d.data().endDate < today)).map((d,i) => {
         const t = d.data();
         const ticketStatus = t.status === 'used' ? '已使用'
           : t.status === 'cancelled' ? '已取消'

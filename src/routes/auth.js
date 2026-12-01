@@ -359,12 +359,14 @@ router.post('/member/forgot-password',
   async (req, res) => {
     try {
       const db = getDb();
+      // 家長與子會員常共用同一個 Email：必須優先挑「非子帳號」（子帳號不能登入，重設了也沒用；
+      // 與 /member/login 的挑選規則一致）。原本 limit(1) 會隨機挑到子帳號，造成「重設成功但登入仍失敗」（2026-12-01 陳子羽／陳嘉祥案）。
       const snapshot = await db.collection(COLLECTIONS.MEMBERS)
-        .where('email', '==', req.body.email).limit(1).get();
+        .where('email', '==', req.body.email).get();
 
       // 無論是否找到都回傳成功（安全考量）
       if (!snapshot.empty) {
-        const doc = snapshot.docs[0];
+        const doc = snapshot.docs.find(d => d.data().isChildAccount !== true) || snapshot.docs[0];
         const resetToken = uuidv4();
         const expiry = dayjs().add(24, 'hour').toDate();
 

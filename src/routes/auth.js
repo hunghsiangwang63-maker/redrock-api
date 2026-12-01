@@ -366,7 +366,8 @@ router.post('/member/forgot-password',
 
       // 無論是否找到都回傳成功（安全考量）
       if (!snapshot.empty) {
-        const doc = snapshot.docs.find(d => d.data().isChildAccount !== true) || snapshot.docs[0];
+        const doc = snapshot.docs.find(d => d.data().isChildAccount !== true);   // 只給主帳號；Email 只對應到子帳號時不寄（子帳號不能有密碼）
+        if (doc) {
         const resetToken = uuidv4();
         const expiry = dayjs().add(24, 'hour').toDate();
 
@@ -385,6 +386,7 @@ router.post('/member/forgot-password',
             <p style="color:#999;font-size:12px">此連結 24 小時內有效。若非本人操作請忽略此信。</p>
           </div>`,
         });
+        }
       }
 
       res.json({ message: '如此 Email 有對應帳號，重設連結已發送' });
@@ -771,6 +773,8 @@ router.post('/member/reset-password',
       if (snap.empty) return res.status(400).json({ error: 'INVALID_TOKEN', message: '連結無效或已過期' });
       const doc = snap.docs[0];
       const member = doc.data();
+      // 子會員不能有密碼（只能由家長代為操作）；token 若記在子帳號上一律拒絕，避免替子帳號寫入密碼（2026-12-01 陳子羽案）
+      if (member.isChildAccount === true) return res.status(400).json({ error: 'INVALID_TOKEN', message: '連結無效，請重新申請密碼重設' });
       if (member.resetPasswordExpiry?.toDate?.() < new Date() ||
           new Date(member.resetPasswordExpiry?._seconds * 1000) < new Date()) {
         return res.status(400).json({ error: 'TOKEN_EXPIRED', message: '連結已過期，請重新申請' });

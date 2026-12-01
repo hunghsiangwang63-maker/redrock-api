@@ -2,6 +2,19 @@ const jwt = require('jsonwebtoken');
 const { getDb, COLLECTIONS } = require('../config/firebase');
 const { isManagerRole } = require('../utils/roles');
 
+// ── 會員登入「滑動續期」（2026-12-01）：登入有效 30 天；使用中每當 token 已發出超過 1 天，
+// 就在回應標頭 X-Refreshed-Token 帶一張新的 30 天 token，會員端自動換上（只要 30 天內有使用就不必重新登入）。
+const MEMBER_TOKEN_TTL = '30d';
+const MEMBER_REFRESH_AFTER_SEC = 24 * 3600;
+const maybeRefreshMemberToken = (res, decoded) => {
+  try {
+    if (!decoded || decoded.type !== 'member' || !decoded.memberId || !decoded.iat) return;
+    if (Math.floor(Date.now() / 1000) - decoded.iat < MEMBER_REFRESH_AFTER_SEC) return;
+    const fresh = jwt.sign({ memberId: decoded.memberId, type: 'member' }, process.env.JWT_SECRET, { expiresIn: MEMBER_TOKEN_TTL });
+    res.set('X-Refreshed-Token', fresh);
+  } catch (e) { /* 續期失敗不影響本次請求 */ }
+};
+
 // 權限矩陣＝「個人帳號(type:'staff')登入」的能力。
 // 值班 operator 另享「櫃檯權限」(COUNTER_PERMS，見下)一律放行，不受此矩陣 full/part 收窄影響。
 // 分工：part_time 個人＝排班/課程檢視；full_time 個人＝＋課程/比賽設定、庫存(products/inventory)。
@@ -186,6 +199,7 @@ const authenticateMember = async (req, res, next) => {
       return res.status(401).json({ error: 'MEMBER_NOT_FOUND' });
     }
     req.member = { id: decoded.memberId, ...memberDoc.data() };
+    maybeRefreshMemberToken(res, decoded);
     next();
   } catch (err) {
     return res.status(401).json({ error: 'INVALID_TOKEN' });
@@ -207,6 +221,7 @@ const authenticateAny = async (req, res, next) => {
       const memberDoc = await db.collection(COLLECTIONS.MEMBERS).doc(decoded.memberId).get();
       if (!memberDoc.exists) return res.status(401).json({ error: 'MEMBER_NOT_FOUND' });
       req.member = { id: decoded.memberId, ...memberDoc.data() };
+      maybeRefreshMemberToken(res, decoded);
     } else if (decoded.staffId) {
       const staffDoc = await db.collection(COLLECTIONS.STAFF).doc(decoded.staffId).get();
       if (!staffDoc.exists || !staffDoc.data().isActive) {
@@ -314,7 +329,7 @@ const requireManager = (req, res, next) => {
 };
 
 module.exports = {
-  authenticate, authenticateMember, authenticateAny,
+  authenticate, authenticateMember, authenticateAny, MEMBER_TOKEN_TTL,
   checkPermission, requireSameGym, auditLog, requireStationAuth, authenticateStation, requireManagerOrStation, requireManager, DEFAULT_PERMISSIONS,
   PER_STAFF_OVERRIDABLE_KEYS,
 };

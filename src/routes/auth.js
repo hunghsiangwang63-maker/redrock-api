@@ -220,7 +220,7 @@ router.post('/member/login',
       const token = signToken({
         memberId: memberDoc.id,
         type: 'member',
-      });
+      }, '30d');   // 會員登入 30 天＋使用中滑動續期（middleware/auth maybeRefreshMemberToken）
 
       const { isActiveTeamMember } = require('../services/teamMemberService');
 

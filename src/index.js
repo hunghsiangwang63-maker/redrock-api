@@ -31,6 +31,7 @@ app.use(cors({
     'https://comp.redrocktaiwan.com', 'https://redrock-comp.web.app',
   ],
   credentials: true,
+  exposedHeaders: ['X-Refreshed-Token'],   // 會員登入滑動續期：前端要讀得到新 token
 }));
 app.use(express.json({ limit: '10mb' })); // 需要較大限制以支援 base64 簽名圖
 app.use(express.urlencoded({ extended: true }));

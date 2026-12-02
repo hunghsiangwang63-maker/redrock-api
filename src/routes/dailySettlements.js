@@ -6,6 +6,23 @@
  * PUT  /daily-settlements/:id/unlock     管理員解鎖重新結帳
  */
 const express = require('express');
+// 前一份「已結帳」的結帳文件（回傳形狀同 query snapshot：{empty, docs:[doc]}）。
+// 原本直接取日期最近的一份（不看狀態）：休館日或漏結帳日若有系統自動建的暫存（draft，無 closingCashBalance），
+// 隔天結帳的前日餘額會變 0、發票起始號也失效（2026-12-01 士林：11/30 週一休館的暫存讓 12/1 差異 +12,720）。
+// 沒有 status 欄位的舊資料，只要有 closingCashBalance 也視為已結帳。單一欄位排序後在記憶體過濾（不新增複合索引）。
+const getPrevSettled = async (db, gymId, today) => {
+  const isSettled = (d) => { const x = d.data(); return x.status === 'settled' || (x.status == null && x.closingCashBalance != null); };
+  for (const limit of [20, 120]) {
+    const snap = await db.collection('dailySettlements')
+      .where('gymId', '==', gymId).where('date', '<', today)
+      .orderBy('date', 'desc').limit(limit).get();
+    const hit = snap.docs.find(isSettled);
+    if (hit) return { empty: false, docs: [hit] };
+    if (snap.size < limit) break;
+  }
+  return { empty: true, docs: [] };
+};
+
 const router = express.Router();
 const { getDb } = require('../config/firebase');
 const { authenticate, checkPermission, requireStationAuth, requireManager } = require('../middleware/auth');
@@ -373,11 +390,7 @@ router.get('/today', authenticate, requireStationAuth, async (req, res) => {
     // （否則「當日再次結帳」預填的是結帳當下舊快照，之後新入帳的交易永遠帶不進來）
 
     // 取前日餘額
-    const prevSnap = await db.collection('dailySettlements')
-      .where('gymId', '==', gymId)
-      .where('date', '<', today)
-      .orderBy('date', 'desc')
-      .limit(1).get();
+    const prevSnap = await getPrevSettled(db, gymId, today);   // 只取「已結帳」的前一份（草稿、休館日自動暫存沒有結餘，不能當前日餘額）
     const prevBalance = prevSnap.empty ? 0 : (prevSnap.docs[0].data().closingCashBalance || 0);
     // 發票起始號＝前一天結算的最後一張發票號碼 +1（前端可手動修改）
     const prevInvoiceLast = prevSnap.empty ? '' : String(prevSnap.docs[0].data().invoiceLastNumber || '');
@@ -759,9 +772,7 @@ router.post('/', authenticate, requireStationAuth, async (req, res) => {
       (d.d50||0)*50 + (d.d100||0)*100 + (d.d500||0)*500 + (d.d1000||0)*1000;
 
     // 前日餘額
-    const prevSnap = await db.collection('dailySettlements')
-      .where('gymId', '==', gymId).where('date', '<', today)
-      .orderBy('date', 'desc').limit(1).get();
+    const prevSnap = await getPrevSettled(db, gymId, today);
     const prevBalance = prevSnap.empty ? 0 : (prevSnap.docs[0].data().closingCashBalance || 0);
 
     // 計算加減項淨額：sign '+' 加入抽屜（預期上升）、'-' 取出（預期下降）；舊資料無 sign 視為 '-'（減）

@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate, authenticateAny, requireManagerOrStation, checkPermission } = require('../middleware/auth');
+const { authenticate, authenticateAny, requireManagerOrStation, requireManager, auditLog, checkPermission } = require('../middleware/auth');
 const { checkMemberOwnership } = require('../utils/memberOwnership');
 const { getDb } = require('../config/firebase');
 const dayjs = require('dayjs');
@@ -24,6 +24,55 @@ router.get('/availability', authenticateAny, async (req, res) => {
     // 日期規則檢查（有帶 rentalType 才檢查；供會員端即時提示）
     const dateError = req.query.rentalType ? await validateRentalPeriod(gymId, req.query.rentalType, pickupDate, returnDate || null) : null;
     res.json({ crashPad: a, dateOk: !dateError, dateError });
+  } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
+});
+
+// ── 抱石墊數量管制設定（員工端「器材租借→費率設定」內；管理員／館長）──
+// 資料：systemSettings/rentalStock.crashPad = { stockByGym:{gym-hsinchu,gym-shilin}, advanceDays, maxTotal }；
+// 沒有這份文件＝用程式預設（DEFAULT_RENTAL_STOCK）。getRentalStockConfig 每次直接讀文件，儲存後立刻生效。
+router.get('/stock-settings', authenticate, async (req, res) => {
+  try {
+    const db = getDb();
+    const doc = await db.collection('systemSettings').doc('rentalStock').get();
+    const cfg = (await getRentalStockConfig(db)).crashPad;
+    const d = doc.exists ? doc.data() : {};
+    res.json({
+      crashPad: { stockByGym: cfg.stockByGym, advanceDays: cfg.advanceDays, maxTotal: cfg.maxTotal },
+      defaults: DEFAULT_RENTAL_STOCK.crashPad,
+      isCustom: doc.exists && !!d.crashPad,
+      tempNote: d.tempNote || null,
+      updatedAt: d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate() : null,
+      updatedByName: d.updatedByName || null,
+    });
+  } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
+});
+
+router.put('/stock-settings', authenticate, requireManager, auditLog('rental.stock_settings'), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const intIn = (v, min, max) => (Number.isInteger(v) && v >= min && v <= max) ? v : null;
+    const hc = intIn(Number(b.stockByGym && b.stockByGym['gym-hsinchu']), 0, 50);
+    const sl = intIn(Number(b.stockByGym && b.stockByGym['gym-shilin']), 0, 50);
+    const adv = intIn(Number(b.advanceDays), 0, 90);
+    const max = intIn(Number(b.maxTotal), 0, 100);
+    if (hc == null || sl == null) return res.status(400).json({ error: 'INVALID_STOCK', message: '各館常態數量須為 0～50 的整數' });
+    if (adv == null) return res.status(400).json({ error: 'INVALID_ADVANCE_DAYS', message: '提前預約天數須為 0～90 的整數' });
+    if (max == null) return res.status(400).json({ error: 'INVALID_MAX_TOTAL', message: '兩館合計上限須為 0～100 的整數' });
+    const db = getDb();
+    await db.collection('systemSettings').doc('rentalStock').set({
+      crashPad: { stockByGym: { 'gym-hsinchu': hc, 'gym-shilin': sl }, advanceDays: adv, maxTotal: max },
+      tempNote: require('firebase-admin').firestore.FieldValue.delete(),   // 舊的臨時備註（如 11/25 士林多開一張）一併清掉
+      updatedAt: new Date(), updatedBy: req.staff.id, updatedByName: req.staff.name || '',
+    }, { merge: true });
+    res.json({ success: true, crashPad: { stockByGym: { 'gym-hsinchu': hc, 'gym-shilin': sl }, advanceDays: adv, maxTotal: max } });
+  } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
+});
+
+// 恢復程式預設（刪除自訂文件）
+router.delete('/stock-settings', authenticate, requireManager, auditLog('rental.stock_settings_reset'), async (req, res) => {
+  try {
+    await getDb().collection('systemSettings').doc('rentalStock').delete();
+    res.json({ success: true });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 

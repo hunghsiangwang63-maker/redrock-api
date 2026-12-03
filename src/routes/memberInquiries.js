@@ -66,7 +66,16 @@ router.get('/faq', authenticateMember, async (req, res) => {
     const db = getDb();
     const doc = await db.collection('systemSettings').doc('memberFaq').get();
     const items = (doc.exists && Array.isArray(doc.data().items) && doc.data().items.length) ? doc.data().items : DEFAULT_FAQ;
-    res.json({ items });
+    // 英日文版：只有「id 在預設清單內、且中文答案與預設完全相同」才附上內建翻譯（員工改過中文或新增題目→不附，前端退回顯示中文）；
+    // Firestore 自訂項目若自帶 questionEn／answerEn／questionJa／answerJa 則原樣保留。
+    const I18N = require('../utils/memberFaqTranslations');
+    const defById = Object.fromEntries(DEFAULT_FAQ.map(f => [f.id, f]));
+    const withI18n = items.map(f => {
+      const d = defById[f.id], tr = I18N[f.id];
+      if (!d || !tr || d.answer !== f.answer) return f;
+      return { ...f, questionEn: f.questionEn || tr.en.q, answerEn: f.answerEn || tr.en.a, questionJa: f.questionJa || tr.ja.q, answerJa: f.answerJa || tr.ja.a };
+    });
+    res.json({ items: withI18n });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 

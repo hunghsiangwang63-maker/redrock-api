@@ -125,7 +125,11 @@ router.post('/apply', authenticateAny, async (req, res) => {
     }
 
     // 計算費用（共用 helper，與修改端點同一份）
-    const { itemsWithFee, totalRentalFee, totalDeposit } = computeRentalItems(settings, items, effRentalType);
+    const { isActiveTeamMember } = require('../services/teamMemberService');
+    const _mDoc = await db.collection('members').doc(memberId).get();
+    // 有效攀岩隊員：租金九折（單項 ≥ 100），押金不打折；**員工代申請不計折扣**（2026-12-03 使用者指示，只有會員自己申請才算）
+    const isTeam = !req.staff && _mDoc.exists && isActiveTeamMember(_mDoc.data());
+    const { itemsWithFee, totalRentalFee, totalDeposit } = computeRentalItems(settings, items, effRentalType, isTeam);
 
     // 日期規則（員工代申請可帶 overrideDates 略過）
     if (!(req.staff && req.body.overrideDates === true)) {
@@ -554,7 +558,11 @@ async function validateRentalPeriod(gymId, rentalType, pickupDate, returnDate) {
 }
 
 // ── 共用：依設定重算品項費用（金額後端權威，供 apply/修改共用） ──
-function computeRentalItems(settings, items, rentalType) {
+// 攀岩隊員折扣（2026-12-03 使用者指示：租金遵守隊員折扣標準——單項租金 ≥ 100 元打九折，押金不打折）：
+// 與全站同一份標準（teamMemberService.applyTeamDiscount：九折、單項 ≥ 100），逐「品項小計」判斷；有折扣的品項記 listFee（原價）與 teamDiscount（折抵金額）。
+function computeRentalItems(settings, items, rentalType, isTeam = false) {
+  const { applyTeamDiscount } = require('../services/teamMemberService');
+  const disc = (amount) => { const d = applyTeamDiscount(amount, isTeam); return d.applied ? { fee: d.discounted, listFee: amount, teamDiscount: d.discount } : { fee: amount }; };
   let totalRentalFee = 0, totalDeposit = 0;
   const itemsWithFee = items.map(item => {
     const cfg = settings[item.type];
@@ -565,15 +573,17 @@ function computeRentalItems(settings, items, rentalType) {
       const tier = (cfg.monthlyTiers || {})[months];
       if (!tier) throw { code: 'INVALID_MONTHS', message: `無效的租借月數（${cfg.name}）` };
       const qty = item.quantity || 1;
-      const rentalFee = tier * qty;
+      const dd = disc(tier * qty);
+      const rentalFee = dd.fee;
       totalRentalFee += rentalFee;
-      return { type: item.type, name: cfg.name, quantity: qty, months, rentalFee, deposit: 0, unitFee: tier, unitDeposit: 0, mode: 'monthly' };
+      return { type: item.type, name: cfg.name, quantity: qty, months, rentalFee, ...(dd.listFee ? { listFee: dd.listFee, teamDiscount: dd.teamDiscount } : {}), deposit: 0, unitFee: tier, unitDeposit: 0, mode: 'monthly' };
     }
-    const rentalFee = (rentalType === 'weekend' ? cfg.weekendFee : cfg.sevenDayFee) * item.quantity;
+    const dd = disc((rentalType === 'weekend' ? cfg.weekendFee : cfg.sevenDayFee) * item.quantity);
+    const rentalFee = dd.fee;
     const deposit = cfg.deposit * item.quantity;
     totalRentalFee += rentalFee;
     totalDeposit += deposit;
-    return { type: item.type, name: cfg.name, quantity: item.quantity, rentalFee, deposit, unitFee: rentalType === 'weekend' ? cfg.weekendFee : cfg.sevenDayFee, unitDeposit: cfg.deposit };
+    return { type: item.type, name: cfg.name, quantity: item.quantity, rentalFee, ...(dd.listFee ? { listFee: dd.listFee, teamDiscount: dd.teamDiscount } : {}), deposit, unitFee: rentalType === 'weekend' ? cfg.weekendFee : cfg.sevenDayFee, unitDeposit: cfg.deposit };
   });
   return { itemsWithFee, totalRentalFee, totalDeposit };
 }
@@ -690,7 +700,13 @@ router.put('/:id', authenticateAny, async (req, res) => {
     } else if (!returnDate) {
       return res.status(400).json({ code: 'MISSING_DATE', message: '請選擇歸還日期' });
     }
-    const { itemsWithFee, totalRentalFee, totalDeposit } = computeRentalItems(settings, items, rentalType);
+    const { isActiveTeamMember } = require('../services/teamMemberService');
+    const _mDoc = await db.collection('members').doc(r.memberId).get();
+    // 會員自己修改：依目前隊員身分；員工修改：不新給折扣，但會員自己申請時已有的折扣沿用（原單任一品項有 teamDiscount 就保留），避免員工改單時折扣被悄悄拿掉
+    const isTeam = req.staff
+      ? (r.items || []).some(i => i.teamDiscount > 0)
+      : (_mDoc.exists && isActiveTeamMember(_mDoc.data()));
+    const { itemsWithFee, totalRentalFee, totalDeposit } = computeRentalItems(settings, items, rentalType, isTeam);
     if (!(isStaff && req.body.overrideDates === true)) {
       const dateErr = await validateRentalPeriod(r.gymId, rentalType, pickupDate, returnDate);
       if (dateErr) throw { code: 'RENTAL_DATE_INVALID', message: dateErr };

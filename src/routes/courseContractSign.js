@@ -82,6 +82,16 @@ router.get('/:token', async (req, res) => {
     const { DEFAULT_COURSE_TERMS } = require('../utils/contractTermsDefaults');
     const termsSnap = await db.collection('systemSettings').doc('contractTerms').get();
     const td = termsSnap.exists ? termsSnap.data() : {};
+    // 條款文字：中文＝設定頁內容（沒有用預設）；英日文閱讀版＝有另存就用、沒有時只有「中文與預設相同」才用內建翻譯。
+    // 樣板變數（退費手續費率、轉讓費）在這裡代入——舊版直接回傳含 {{...}} 的原文，畫面會看到未代入的變數。
+    const { fillTemplate } = require('../utils/contractTermsDefaults');
+    const { COURSE_TERMS_EN, COURSE_TERMS_JA } = require('../utils/contractTermsTranslations');
+    const termsZh = (typeof td.course === 'string' && td.course) ? td.course : DEFAULT_COURSE_TERMS;
+    const isDefaultTerms = termsZh === DEFAULT_COURSE_TERMS;
+    const pickAlt = (stored, builtin) => (typeof stored === 'string' && stored) ? stored : (isDefaultTerms ? builtin : '');
+    const termsEn = pickAlt(td.courseEn, COURSE_TERMS_EN), termsJa = pickAlt(td.courseJa, COURSE_TERMS_JA);
+    const feeVars = { postStartFeeRate: Math.round((course.refundFeeRate ?? 0.2) * 100), preStartFeeRate: Math.round((course.refundPreStartFeeRate ?? 0) * 100), transferFee: 600 };
+    const courseTermsFilled = (t) => t ? fillTemplate(t, feeVars) : '';
     const first = sessions[0] || {};
     const minor = isMinor(member.birthday);
     let guardianName = member.parentName || '';
@@ -96,7 +106,9 @@ router.get('/:token', async (req, res) => {
       startTime: first.startTime || course.startTime, endTime: first.endTime || course.endTime,
       totalSessions: sessions.length, fee: reg.fee, paymentMethod: reg.paymentMethod,
       isMinor: minor, guardianName,
-      termsText: (typeof td.course === 'string' && td.course) ? td.course : DEFAULT_COURSE_TERMS,
+      termsText: courseTermsFilled(termsZh),
+      termsTextEn: courseTermsFilled(termsEn),
+      termsTextJa: courseTermsFilled(termsJa),
       skipSignature: !!course.skipSignature,
     });
   } catch (err) { res.status(err.status || 500).json({ error: err.code || 'SERVER_ERROR', message: err.message }); }

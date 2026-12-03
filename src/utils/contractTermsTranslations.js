@@ -104,4 +104,103 @@ const PASS_TERMS_JA = `1. 審査期間
 
 （本日本語訳は参考用です。内容は中国語版が優先します。）`;
 
-module.exports = { PASS_TERMS_EN, PASS_TERMS_JA };
+
+const COURSE_TERMS_EN = `1. Review Period
+All terms relating to courses and services have a three-day review period. A full refund is available before classes begin. If a course cannot be completed within the scheduled period, suspension or postponement may be arranged under the leave rules.
+
+2. Reasons for Extension or Refund
+An extension or refund may be arranged for any of the following reasons, provided supporting documents are submitted in advance showing one of them:
+・Overseas for more than one month.
+・Injury, illness, or physical discomfort that makes exercise unsuitable.
+・Pregnancy, childcare, or caring for parents.
+・Military service that makes it difficult to perform the contract.
+・Job transfer or relocation that makes it difficult to perform the contract.
+・Other reasons that make it difficult to perform the contract.
+
+3. Termination, Transfer and Cancellation
+A course may be transferred once within the current term. The transfer fee is NT\${{transferFee}}.
+If Party A terminates the course for personal reasons, Party A may apply for a refund:
+・Refund formula: refund = value of remaining sessions − handling fee. Price per session = course fee ÷ total sessions. Remaining sessions = total sessions − sessions already held (counted by sessions held, regardless of whether the student attended or took leave).
+・Handling fee: if the refund is requested before the course starts, {{preStartFeeRate}}% of the total course fee is charged; if requested after the course starts, {{postStartFeeRate}}% of the value of the remaining sessions is charged.
+
+4. Notice of Changes to Party B's Services
+If the services or hours provided by Party B change, Party B must give prior notice at least 24 hours before the originally scheduled start time. The agreed method of notice:
+・Announcement on Party B's website: app.redrocktaiwan.com
+・If Party B does not give notice in the manner and time above, Party A may request Party B to provide a makeup plan acceptable to Party A within 7 days.
+
+5. Termination for Reasons Not Attributable to Either Party
+If force majeure such as natural disasters, war, or the enactment or amendment of government laws, or other reasons not attributable to either party, make it difficult to complete the services under this contract, either party may terminate the contract. Party B shall refund the balance to Party A based on the sessions not yet provided (including any sessions given as a gift), without charging any handling fee, penalty, or any other fee.
+
+6. Termination for Reasons Not Attributable to Party B
+If Party A engages in serious misconduct that affects Party B's operations and does not stop after being warned, Party B may terminate the contract and shall refund the balance to Party A based on the sessions not yet provided (including any sessions given as a gift), without charging any handling fee, penalty, or any other fee.
+
+7. Termination for Reasons Attributable to Party B
+If Party B becomes unable to continue providing the agreed services (including any sessions given as a gift) for reasons attributable to Party B, it shall refund the balance to Party A based on the sessions not yet provided, without charging any handling fee, penalty, or any other deduction.
+
+8. Is a Reservation Required?
+When taking part in coaching services, Party A must attend on time according to the scheduled class times.
+
+9. Handling of Failure to Attend at the Agreed Time
+If Party A cannot attend a coaching session at the agreed time, Party A must notify Party B in advance. If Party A does not give notice in the manner and time above, Party B may decline to offer a makeup session.
+
+10. Gift Terms and Their Effect
+Free entry for a certain period.
+
+11. Consumer Information and Advertising
+Party B's advertisements form part of the contract. Party B shall ensure that its advertising is truthful, and its obligations to Party A shall not be less than what the advertising states.
+
+12. Jurisdiction by Agreement
+If litigation arises from this contract, both parties agree that the Hsinchu District Court shall be the court of first instance, without excluding the application of the small-claims courts under Article 47 of the Consumer Protection Act or Article 28, Paragraph 2 and Article 436-9 of the Code of Civil Procedure.
+
+(This English text is provided for reference only. The Chinese version prevails.)`;
+
+const COURSE_TERMS_JA = `1. 審査期間
+コースおよびサービスに関する条項には3日間の審査期間があり、授業開始前であれば全額返金いたします。コースをスケジュールの期間内に消化できない場合は、欠席規定に従って一時停止・延期の手続きができます。
+
+2. 延長または返金の事由
+以下のいずれかに該当する場合、延長または返金の手続きができます。事前にいずれかの事由を証明する書類の提出が必要です：
+・1か月を超える海外滞在。
+・負傷、病気または体調不良により運動が適さない場合。
+・妊娠、育児、親の介護の必要。
+・兵役により履行が困難な場合。
+・異動または転居により履行が困難な場合。
+・その他の事由により履行が困難な場合。
+
+3. コースの終了、譲渡および解約
+コースは当期の期間内に1回に限り譲渡できます。譲渡手数料は {{transferFee}} 元です。
+甲が個人的な理由でコースを終了する場合、返金を申請できます：
+・返金額の計算式：返金額＝残り回数分の料金－手数料。1回あたりの単価＝コース料金÷総回数。残り回数＝総回数－開講済みの回数（受講生の出席・欠席にかかわらず、開講済みの日数で計算します）。
+・手数料の割合：開講前の返金申請は、コース料金総額の {{preStartFeeRate}}% を、開講後の返金申請は、残り回数分の料金の {{postStartFeeRate}}% を手数料としていただきます。
+
+4. 乙のサービス変更の通知
+乙が提供するサービス内容・時間に変更がある場合は、事前に通知する必要があり、当初の開始時刻の24時間以上前でなければなりません。通知方法は以下のとおりです：
+・乙のウェブサイトでの告知：app.redrocktaiwan.com
+・乙が上記の時間・方法で通知しなかった場合、甲は乙に対し、7日以内に甲が同意する振替案の提示を求めることができます。
+
+5. 双方の責めに帰さない事由による終了とその効果
+天災、戦争、政府の法令の新設・変更などの不可抗力、またはその他双方の責めに帰さない事由により、本契約のサービスの完了が困難となった場合、いずれの当事者も契約を終了できます。乙は、未提供の回数（贈与されたサービス回数を含む）に基づき残額を甲に返金し、手数料、違約金その他いかなる名目の費用も徴収できません。
+
+6. 乙の責めに帰さない事由による終了とその効果
+甲に乙の運営に影響を及ぼす重大な不当行為があり、勧告しても改まらない場合、乙は契約を終了でき、未提供の回数（贈与されたサービス回数を含む）に基づき残額を甲に返金します。手数料、違約金その他いかなる名目の費用も徴収できません。
+
+7. 乙の責めに帰すべき事由による終了とその効果
+乙の責めに帰すべき事由により約定のサービス（贈与されたサービス回数を含む）を継続して提供できなくなった場合、未提供の回数に基づき残額を甲に返金します。手数料、違約金その他いかなる名目の控除も行いません。
+
+8. 甲は予約をしないと利用できませんか？
+甲がコーチのサービスに参加する際は、あらかじめ決められたコースの時間帯に時間どおり参加する必要があります。
+
+9. 約定の時間に参加しなかった場合の取り扱い
+甲が約定の時間にコーチのサービスに参加できない場合は、事前に通知する必要があります。甲が上記の時間・方法で通知しなかった場合、乙は振替を行わないことができます。
+
+10. 景品条項とその効果
+一定期間の無料入場。
+
+11. 消費者情報および広告
+乙の広告はすべて契約内容となります。乙は広告内容が真実であることを確保し、甲に対する義務は前項の広告内容を下回ってはなりません。
+
+12. 合意管轄
+本契約に関して訴訟が生じた場合、双方は新竹地方裁判所を第一審の管轄裁判所とすることに合意します。ただし、消費者保護法第47条、または民事訴訟法第28条第2項および第436条の9に定める少額訴訟の管轄裁判所の適用を排除するものではありません。
+
+（本日本語訳は参考用です。内容は中国語版が優先します。）`;
+
+module.exports = { PASS_TERMS_EN, PASS_TERMS_JA, COURSE_TERMS_EN, COURSE_TERMS_JA };

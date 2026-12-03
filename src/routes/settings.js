@@ -151,7 +151,7 @@ router.put('/contract-terms', authenticate, async (req, res) => {
       update[k] = String(req.body[k]);
     });
     // 定期票條款英日文閱讀版（選填；空字串＝清除，改回「中文與預設相同才用內建翻譯」的規則）
-    ['passEn', 'passJa'].forEach(k => {
+    ['passEn', 'passJa', 'courseEn', 'courseJa'].forEach(k => {
       if (req.body[k] === undefined) return;
       if (typeof req.body[k] !== 'string' || req.body[k].length > CONTRACT_TERMS_MAX_LEN) throw { code: 'INVALID_TERMS', message: `${k} 格式不正確` };
       update[k] = req.body[k];
@@ -165,7 +165,7 @@ router.put('/contract-terms', authenticate, async (req, res) => {
 });
 
 // GET /settings/contract-terms/member - 會員可取得（不需要 staff token），供報名/購票合約條款檢閱步驟
-// 另回 passEn／passJa（定期票條款英日文閱讀版，簽署與 PDF 仍以中文為準）：文件有存 passEn／passJa 就用；
+// 另回 passEn／passJa／courseEn／courseJa（定期票、課程條款英日文閱讀版，簽署與 PDF 仍以中文為準）：文件有存 passEn／passJa 就用；
 // 沒有時，只有「中文條款與預設完全相同」才回內建翻譯；中文被改過卻沒有對應翻譯→回空字串（前端退回顯示中文）。
 router.get('/contract-terms/member', async (req, res) => {
   try {
@@ -173,14 +173,18 @@ router.get('/contract-terms/member', async (req, res) => {
     const snap = await db.collection('systemSettings').doc('contractTerms').get();
     const data = snap.exists ? snap.data() : {};
     const pass = typeof data.pass === 'string' && data.pass ? data.pass : DEFAULT_PASS_TERMS;
-    const { PASS_TERMS_EN, PASS_TERMS_JA } = require('../utils/contractTermsTranslations');
+    const { PASS_TERMS_EN, PASS_TERMS_JA, COURSE_TERMS_EN, COURSE_TERMS_JA } = require('../utils/contractTermsTranslations');
+    const course = typeof data.course === 'string' && data.course ? data.course : DEFAULT_COURSE_TERMS;
     const passIsDefault = pass === DEFAULT_PASS_TERMS;
-    const pick = (stored, builtin) => (typeof stored === 'string' && stored) ? stored : (passIsDefault ? builtin : '');
+    const courseIsDefault = course === DEFAULT_COURSE_TERMS;
+    const pick = (stored, builtin, isDefault) => (typeof stored === 'string' && stored) ? stored : (isDefault ? builtin : '');
     res.json({
-      course: typeof data.course === 'string' && data.course ? data.course : DEFAULT_COURSE_TERMS,
+      course,
       pass,
-      passEn: pick(data.passEn, PASS_TERMS_EN),
-      passJa: pick(data.passJa, PASS_TERMS_JA),
+      passEn: pick(data.passEn, PASS_TERMS_EN, passIsDefault),
+      passJa: pick(data.passJa, PASS_TERMS_JA, passIsDefault),
+      courseEn: pick(data.courseEn, COURSE_TERMS_EN, courseIsDefault),
+      courseJa: pick(data.courseJa, COURSE_TERMS_JA, courseIsDefault),
     });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });

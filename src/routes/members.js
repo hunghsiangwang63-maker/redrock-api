@@ -1411,14 +1411,19 @@ router.post('/self-register',
       const passwordHash = await bcrypt.hash(req.body.password, 10);
 
       // 建立會員（未滿 4 歲會於 createMember throw AGE_UNDER_5）
+      // 註冊當下的介面語言（zh／en／ja）：存成 preferredLang，驗證信與之後的通知信依此選語言（不傳＝中文）
+      const { lang: signupLang, ...memberBody } = req.body;
       const member = await memberService.createMember({
-        ...req.body,
+        ...memberBody,
         registeredBy: 'self',
       }, null);
 
-      // 存入 passwordHash
+      // 存入 passwordHash（與語言偏好）
       const db = getDb();
-      await db.collection(COLLECTIONS.MEMBERS).doc(member.id).update({ passwordHash });
+      await db.collection(COLLECTIONS.MEMBERS).doc(member.id).update({
+        passwordHash,
+        ...(['en', 'ja'].includes(signupLang) ? { preferredLang: signupLang, preferredLangAt: new Date() } : {}),
+      });
 
       // 發送 Email 驗證信
       const emailService = require('../services/emailService');

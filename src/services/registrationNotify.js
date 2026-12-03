@@ -57,7 +57,8 @@ async function notifyRegReceived({ memberId, to, memberName, typeLabel, itemName
     const cc = [await resolveGymEmail(db, gymId), massage ? MASSAGE_CC : null].filter(Boolean);
     // 運動按摩不附匯款帳號
     const bank = (paymentMethod === 'transfer' && !massage) ? await resolveBank(db, gymId) : null;
-    await emailService.sendRegistrationReceived(emails, { cc, typeLabel, memberName, itemName, gymId, fee, paymentMethod, bank, sessions, installmentInfo, attachments });
+    const lang = (await emailService.langByMemberId(memberId)) || undefined;   // 會員語言偏好（子帳號用家長的）；沒有就由寄信函式依信箱找
+    await emailService.sendRegistrationReceived(emails, { cc, typeLabel, memberName, itemName, gymId, fee, paymentMethod, bank, sessions, installmentInfo, attachments, lang });
   } catch (e) { console.error('[Email] 報名收到通知', e.message); }
 }
 
@@ -68,8 +69,9 @@ async function notifyRegConfirmed({ memberId, to, memberName, typeLabel, itemNam
     const emails = to ? (Array.isArray(to) ? to : [to]) : await resolveMemberEmails(db, memberId);
     if (!emails.length) return;
     const cc = [await resolveGymEmail(db, gymId), massage ? MASSAGE_CC : null].filter(Boolean);
+    const lang = (await emailService.langByMemberId(memberId)) || undefined;
     await emailService.sendRegistrationConfirmed(emails, {
-      cc, typeLabel, memberName, itemName, gymId, sessions,
+      cc, typeLabel, memberName, itemName, gymId, sessions, lang,
       extraNoticeHtml: massage ? MASSAGE_NOTICE_HTML : null,
     });
   } catch (e) { console.error('[Email] 報名確認通知', e.message); }

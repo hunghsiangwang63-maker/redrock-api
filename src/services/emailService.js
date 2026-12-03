@@ -26,6 +26,45 @@ const htmlToText = (html) => String(html || '')
   .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;/g, "'")
   .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
+
+// ── 信件語言（2026-12-03）──────────────────────────────────────────────
+// 會員在 App 切換語言時存到 members.preferredLang（zh／en／ja，見 PUT /auth/member/lang）；沒有偏好＝中文。
+// 寄信函式用 L(lang, 中文, 英文, 日文) 選文字；語言來源：①呼叫端傳入的 lang ②依收件信箱找對應會員的偏好
+// （同信箱有家長與孩子帳號時，優先看非子帳號）③找不到＝中文。**只有已改成多語的信件會用到**（見各函式）。
+const normLang = (l) => (l === 'en' || l === 'ja') ? l : 'zh';
+const L = (lang, zh, en, ja) => (lang === 'ja' ? (ja ?? en ?? zh) : lang === 'en' ? (en ?? zh) : zh);
+// 依信箱查偏好；找不到偏好回 null（讓呼叫端可再試其他來源）
+const langByEmail = async (email) => {
+  try {
+    const e = Array.isArray(email) ? email[0] : email;
+    if (!e) return null;
+    const { getDb } = require('../config/firebase');
+    const snap = await getDb().collection('members').where('email', '==', e).limit(10).get();
+    const docs = snap.docs.map(d => d.data());
+    const hit = docs.find(d => d.isChildAccount !== true && d.preferredLang) || docs.find(d => d.preferredLang);
+    return hit ? normLang(hit.preferredLang) : null;
+  } catch (err) { return null; }
+};
+// 依會員 id 查偏好（子帳號用家長的）；找不到回 null
+const langByMemberId = async (memberId) => {
+  try {
+    if (!memberId) return null;
+    const { getDb } = require('../config/firebase');
+    const db = getDb();
+    const d = await db.collection('members').doc(memberId).get();
+    if (!d.exists) return null;
+    const m = d.data();
+    if (m.isChildAccount && m.parentMemberId) {
+      const pd = await db.collection('members').doc(m.parentMemberId).get();
+      if (pd.exists && pd.data().preferredLang) return normLang(pd.data().preferredLang);
+    }
+    return m.preferredLang ? normLang(m.preferredLang) : null;
+  } catch (err) { return null; }
+};
+const FOOT = (lang) => `<p style="color:#999;font-size:12px">${L(lang, '紅石攀岩 RedRock | redrocktaiwan.com', 'RedRock Climbing Gym | redrocktaiwan.com', 'RedRock クライミングジム | redrocktaiwan.com')}</p>`;
+const HELLO = (lang, name) => L(lang, `親愛的 ${esc(name)}，`, `Dear ${esc(name)},`, `${esc(name)} 様`);
+const MONEY = (n) => `NT$${Number(n || 0).toLocaleString()}`;
+
 /**
  * 核心發信函式
  */
@@ -90,22 +129,23 @@ const sendEmailVerification = async (memberId, email, name) => {
   // EDGE_ENFORCE，信箱裡尚未點擊的舊連結會直接失效；此為單一權威來源，不留兩套寫法。
   const verifyUrl = `${process.env.API_URL || 'https://api.redrocktaiwan.com'}/members/verify-email/${token}`;
 
+  const lang = normLang(cur.preferredLang);
   return sendEmail({
     to: email,
-    subject: '【紅石攀岩】請驗證您的 Email',
+    subject: L(lang, '【紅石攀岩】請驗證您的 Email', '[RedRock] Please verify your email', '【RedRock】メールアドレスの認証をお願いします'),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#8B1A1A">紅石攀岩 RedRock</h2>
-        <p>親愛的 ${esc(name)}，</p>
-        <p>感謝您註冊紅石攀岩會員！請點擊下方按鈕完成 Email 驗證：</p>
+        <h2 style="color:#8B1A1A">${L(lang, '紅石攀岩 RedRock', 'RedRock Climbing Gym', 'RedRock クライミングジム')}</h2>
+        <p>${HELLO(lang, name)}</p>
+        <p>${L(lang, '感謝您註冊紅石攀岩會員！請點擊下方按鈕完成 Email 驗證：', 'Thank you for joining RedRock! Please click the button below to verify your email:', 'RedRockにご登録いただきありがとうございます。下のボタンをクリックして、メールアドレスを認証してください。')}</p>
         <a href="${verifyUrl}" style="display:inline-block;margin:20px 0;padding:12px 28px;background:#8B1A1A;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">
-          ✉ 驗證 Email
+          ${L(lang, '✉ 驗證 Email', '✉ Verify email', '✉ メールアドレスを認証')}
         </a>
         <p style="color:#999;font-size:12px">
-          按鈕點不開嗎？請複製下方網址貼到瀏覽器開啟：<br>
+          ${L(lang, '按鈕點不開嗎？請複製下方網址貼到瀏覽器開啟：', 'Button not working? Copy the link below into your browser:', 'ボタンが開けない場合は、下のURLをコピーしてブラウザに貼り付けてください：')}<br>
           <a href="${verifyUrl}" style="color:#8B1A1A;word-break:break-all">${verifyUrl}</a>
         </p>
-        <p style="color:#999;font-size:12px">此連結 24 小時內有效。若非本人操作請忽略此信。</p>
+        <p style="color:#999;font-size:12px">${L(lang, '此連結 24 小時內有效。若非本人操作請忽略此信。', 'This link is valid for 24 hours. If you did not do this, please ignore this email.', 'このリンクの有効期限は24時間です。お心当たりがない場合は、このメールを無視してください。')}</p>
       </div>
     `,
   });
@@ -135,21 +175,22 @@ const sendCourseNotification = async (memberEmail, memberName, courseName, sessi
 
 // ── 分期付款提醒 ──────────────────────────────────────────────────
 const sendInstallmentReminder = async (memberEmail, memberName, itemName, amount, dueDate) => {
+  const lang = (await langByEmail(memberEmail)) || 'zh';
   return sendEmail({
     to: memberEmail,
-    subject: `【紅石攀岩】分期付款提醒 - ${itemName}`,
+    subject: L(lang, `【紅石攀岩】分期付款提醒 - ${itemName}`, `[RedRock] Installment payment reminder - ${itemName}`, `【RedRock】分割払いのお知らせ - ${itemName}`),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#8B1A1A">分期付款提醒</h2>
-        <p>親愛的 ${esc(memberName)}，</p>
-        <p>您有一筆分期付款即將到期：</p>
+        <h2 style="color:#8B1A1A">${L(lang, '分期付款提醒', 'Installment Payment Reminder', '分割払いのお知らせ')}</h2>
+        <p>${HELLO(lang, memberName)}</p>
+        <p>${L(lang, '您有一筆分期付款即將到期：', 'You have an installment payment coming due:', '分割払いの支払期限が近づいています：')}</p>
         <div style="background:#FBF5F5;border-radius:8px;padding:16px;margin:16px 0">
-          <div><strong>項目：</strong>${esc(itemName)}</div>
-          <div><strong>金額：</strong>NT$${esc(amount)}</div>
-          <div><strong>到期日：</strong>${esc(dueDate)}</div>
+          <div><strong>${L(lang, '項目：', 'Item: ', '項目：')}</strong>${esc(itemName)}</div>
+          <div><strong>${L(lang, '金額：', 'Amount: ', '金額：')}</strong>NT$${esc(amount)}</div>
+          <div><strong>${L(lang, '到期日：', 'Due date: ', '支払期限：')}</strong>${esc(dueDate)}</div>
         </div>
-        <p>請至館方完成繳款，謝謝。</p>
-        <p style="color:#999;font-size:12px">紅石攀岩 RedRock | redrocktaiwan.com</p>
+        <p>${L(lang, '請至館方完成繳款，謝謝。', 'Please complete the payment at the gym. Thank you.', 'ジムでお支払いをお願いいたします。')}</p>
+        ${FOOT(lang)}
       </div>
     `,
   });
@@ -183,22 +224,23 @@ const sendInstallmentOverdueAlert = async (adminEmail, overdueList) => {
 
 // ── 分期：會員到期前提醒（物件參數，含期數）──────────────────────
 const sendInstallmentDueReminder = async ({ email, memberName, itemName, seq, totalSeq, amount, dueDate }) => {
+  const lang = (await langByEmail(email)) || 'zh';
   return sendEmail({
     to: email,
-    subject: `【紅石攀岩】分期第 ${seq}/${totalSeq} 期即將到期 - ${itemName}`,
+    subject: L(lang, `【紅石攀岩】分期第 ${seq}/${totalSeq} 期即將到期 - ${itemName}`, `[RedRock] Installment ${seq}/${totalSeq} is due soon - ${itemName}`, `【RedRock】分割払い第${seq}/${totalSeq}回の期限が近づいています - ${itemName}`),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#8B1A1A">分期付款到期提醒</h2>
-        <p>親愛的 ${esc(memberName)}，</p>
-        <p>您有一筆分期付款即將到期，請於到期日前完成繳款：</p>
+        <h2 style="color:#8B1A1A">${L(lang, '分期付款到期提醒', 'Installment Due Reminder', '分割払いの期限のお知らせ')}</h2>
+        <p>${HELLO(lang, memberName)}</p>
+        <p>${L(lang, '您有一筆分期付款即將到期，請於到期日前完成繳款：', 'You have an installment payment coming due. Please pay before the due date:', '分割払いの支払期限が近づいています。期限までにお支払いください：')}</p>
         <div style="background:#FBF5F5;border-radius:8px;padding:16px;margin:16px 0">
-          <div><strong>項目：</strong>${esc(itemName)}</div>
-          <div><strong>期數：</strong>第 ${esc(seq)} / ${esc(totalSeq)} 期</div>
-          <div><strong>金額：</strong>NT$${esc(Number(amount).toLocaleString())}</div>
-          <div><strong>到期日：</strong>${esc(dueDate)}</div>
+          <div><strong>${L(lang, '項目：', 'Item: ', '項目：')}</strong>${esc(itemName)}</div>
+          <div><strong>${L(lang, '期數：', 'Installment: ', '回数：')}</strong>${L(lang, `第 ${esc(seq)} / ${esc(totalSeq)} 期`, `${esc(seq)} of ${esc(totalSeq)}`, `第${esc(seq)} / ${esc(totalSeq)}回`)}</div>
+          <div><strong>${L(lang, '金額：', 'Amount: ', '金額：')}</strong>NT$${esc(Number(amount).toLocaleString())}</div>
+          <div><strong>${L(lang, '到期日：', 'Due date: ', '支払期限：')}</strong>${esc(dueDate)}</div>
         </div>
-        <p>逾期未繳將暫停入場資格，請至櫃檯或線上完成繳款，謝謝。</p>
-        <p style="color:#999;font-size:12px">紅石攀岩 RedRock | redrocktaiwan.com</p>
+        <p>${L(lang, '逾期未繳將暫停入場資格，請至櫃檯或線上完成繳款，謝謝。', 'If payment is overdue, your entry eligibility will be suspended. Please pay at the front desk or online. Thank you.', '期限を過ぎると入場資格が停止されます。フロントまたはオンラインでお支払いください。')}</p>
+        ${FOOT(lang)}
       </div>
     `,
   });
@@ -206,21 +248,22 @@ const sendInstallmentDueReminder = async ({ email, memberName, itemName, seq, to
 
 // ── 工作坊保證金繳交提醒（隊員價專屬，2026-09-08 起新增）────────────
 const sendWorkshopDepositReminder = async (to, { cc, memberName, itemName, sessionDate, sessionTime, amount } = {}) => {
+  const lang = (await langByEmail(to)) || 'zh';
   return sendEmail({
     to, cc,
-    subject: `【紅石攀岩】保證金繳交提醒 - ${itemName}`,
+    subject: L(lang, `【紅石攀岩】保證金繳交提醒 - ${itemName}`, `[RedRock] Deposit payment reminder - ${itemName}`, `【RedRock】保証金のお支払いのお知らせ - ${itemName}`),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#8B1A1A">保證金繳交提醒</h2>
-        <p>親愛的 ${esc(memberName)}，</p>
-        <p>提醒您報名的活動尚有保證金未繳交，請於開課前完成繳費（現場現金即可）：</p>
+        <h2 style="color:#8B1A1A">${L(lang, '保證金繳交提醒', 'Deposit Payment Reminder', '保証金のお支払いのお知らせ')}</h2>
+        <p>${HELLO(lang, memberName)}</p>
+        <p>${L(lang, '提醒您報名的活動尚有保證金未繳交，請於開課前完成繳費（現場現金即可）：', 'A deposit is still unpaid for the event you registered for. Please pay before it starts (cash on site is fine):', 'お申し込みのイベントの保証金がまだお支払いいただけていません。開始前にお支払いください（当日現金でも可）：')}</p>
         <div style="background:#FBF5F5;border-radius:8px;padding:16px;margin:16px 0">
-          <div><strong>活動：</strong>${esc(itemName)}</div>
-          ${sessionDate ? `<div><strong>時間：</strong>${esc(sessionDate)}${sessionTime ? ' ' + esc(sessionTime) : ''}</div>` : ''}
-          <div><strong>保證金：</strong>NT$${esc(Number(amount).toLocaleString())}</div>
+          <div><strong>${L(lang, '活動：', 'Event: ', 'イベント：')}</strong>${esc(itemName)}</div>
+          ${sessionDate ? `<div><strong>${L(lang, '時間：', 'Time: ', '日時：')}</strong>${esc(sessionDate)}${sessionTime ? ' ' + esc(sessionTime) : ''}</div>` : ''}
+          <div><strong>${L(lang, '保證金：', 'Deposit: ', '保証金：')}</strong>NT$${esc(Number(amount).toLocaleString())}</div>
         </div>
-        <p>報到後由現場工作人員確認並退還（未出席將沒收保證金），謝謝。</p>
-        <p style="color:#999;font-size:12px">紅石攀岩 RedRock | redrocktaiwan.com</p>
+        <p>${L(lang, '報到後由現場工作人員確認並退還（未出席將沒收保證金），謝謝。', 'After you check in, on-site staff will confirm and refund it (the deposit is forfeited if you do not attend). Thank you.', 'チェックイン後、現場のスタッフが確認して返金します（欠席の場合は保証金は返金されません）。')}</p>
+        ${FOOT(lang)}
       </div>
     `,
   });
@@ -228,22 +271,23 @@ const sendWorkshopDepositReminder = async (to, { cc, memberName, itemName, sessi
 
 // ── 分期：會員逾期通知（物件參數，含期數）────────────────────────
 const sendInstallmentOverdueNotice = async ({ email, memberName, itemName, seq, totalSeq, amount, dueDate }) => {
+  const lang = (await langByEmail(email)) || 'zh';
   return sendEmail({
     to: email,
-    subject: `【紅石攀岩】分期第 ${seq}/${totalSeq} 期已逾期 - ${itemName}`,
+    subject: L(lang, `【紅石攀岩】分期第 ${seq}/${totalSeq} 期已逾期 - ${itemName}`, `[RedRock] Installment ${seq}/${totalSeq} is overdue - ${itemName}`, `【RedRock】分割払い第${seq}/${totalSeq}回が期限切れです - ${itemName}`),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#A32D2D">分期付款逾期通知</h2>
-        <p>親愛的 ${esc(memberName)}，</p>
-        <p>您的分期付款已逾期，<strong>入場資格已暫停</strong>，請儘速完成繳款以恢復：</p>
+        <h2 style="color:#A32D2D">${L(lang, '分期付款逾期通知', 'Installment Overdue Notice', '分割払い期限超過のお知らせ')}</h2>
+        <p>${HELLO(lang, memberName)}</p>
+        <p>${L(lang, '您的分期付款已逾期，<strong>入場資格已暫停</strong>，請儘速完成繳款以恢復：', 'Your installment payment is overdue and <strong>your entry eligibility has been suspended</strong>. Please pay as soon as possible to restore it:', '分割払いが期限を過ぎているため、<strong>入場資格が停止されています</strong>。お支払いが完了すると回復します：')}</p>
         <div style="background:#FCEBEB;border-radius:8px;padding:16px;margin:16px 0">
-          <div><strong>項目：</strong>${esc(itemName)}</div>
-          <div><strong>期數：</strong>第 ${esc(seq)} / ${esc(totalSeq)} 期</div>
-          <div><strong>金額：</strong>NT$${esc(Number(amount).toLocaleString())}</div>
-          <div><strong>原到期日：</strong>${esc(dueDate)}</div>
+          <div><strong>${L(lang, '項目：', 'Item: ', '項目：')}</strong>${esc(itemName)}</div>
+          <div><strong>${L(lang, '期數：', 'Installment: ', '回数：')}</strong>${L(lang, `第 ${esc(seq)} / ${esc(totalSeq)} 期`, `${esc(seq)} of ${esc(totalSeq)}`, `第${esc(seq)} / ${esc(totalSeq)}回`)}</div>
+          <div><strong>${L(lang, '金額：', 'Amount: ', '金額：')}</strong>NT$${esc(Number(amount).toLocaleString())}</div>
+          <div><strong>${L(lang, '原到期日：', 'Original due date: ', '元の支払期限：')}</strong>${esc(dueDate)}</div>
         </div>
-        <p>請至櫃檯或線上完成繳款，繳清後即可恢復入場，謝謝。</p>
-        <p style="color:#999;font-size:12px">紅石攀岩 RedRock | redrocktaiwan.com</p>
+        <p>${L(lang, '請至櫃檯或線上完成繳款，繳清後即可恢復入場，謝謝。', 'Please pay at the front desk or online. Once it is paid in full, your entry is restored. Thank you.', 'フロントまたはオンラインでお支払いください。完済後、入場が再開できます。')}</p>
+        ${FOOT(lang)}
       </div>
     `,
   });
@@ -404,29 +448,40 @@ const sendExperienceBookingReceived = async (memberEmail, memberName, booking, {
 
 // ── 報名（課程／工作坊／比賽）通知信 ──────────────────────────────
 const REG_GYM_LABEL = { 'gym-hsinchu': '新竹館', 'gym-shilin': '士林館' };
+const REG_GYM_LABEL_L = { en: { 'gym-hsinchu': 'Hsinchu', 'gym-shilin': 'Shilin' }, ja: { 'gym-hsinchu': '新竹店', 'gym-shilin': '士林店' } };
+const regGym = (lang, gymId) => (lang === 'zh' ? REG_GYM_LABEL[gymId] : (REG_GYM_LABEL_L[lang] || {})[gymId]) || '';
+// 報名類型（呼叫端傳中文「課程／工作坊／比賽」）
+const REG_TYPE_L = { '課程': { en: 'Course', ja: 'コース' }, '工作坊': { en: 'Workshop', ja: 'ワークショップ' }, '比賽': { en: 'Competition', ja: '大会' } };
+const regType = (lang, label) => (lang === 'zh' ? label : ((REG_TYPE_L[label] || {})[lang] || label));
 const REG_WD = ['日', '一', '二', '三', '四', '五', '六'];
+const REG_WD_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // 單一場次顯示：07/26（日）14:30–16:00（用 Date.UTC 算星期，避免時區位移）
-const fmtRegSession = (s) => {
+const fmtRegSession = (s, lang = 'zh') => {
   const [y, m, d] = String(s.date || '').split('-').map(Number);
-  const wd = (y && m && d) ? REG_WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] : '';
+  const dow = (y && m && d) ? new Date(Date.UTC(y, m - 1, d)).getUTCDay() : null;
+  const wd = dow == null ? '' : (lang === 'en' ? REG_WD_EN[dow] : REG_WD[dow]);
   const md = (m && d) ? `${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}` : (s.date || '');
   const time = s.startTime ? `${s.startTime}${s.endTime ? `–${s.endTime}` : ''}` : '';
-  return `${md}${wd ? `（${wd}）` : ''}${time ? ` ${time}` : ''}`.trim();
+  const wdText = wd ? (lang === 'en' ? ` (${wd})` : `（${wd}）`) : '';
+  return `${md}${wdText}${time ? ` ${time}` : ''}`.trim();
 };
 // 場次清單區塊（sessions＝[{date,startTime,endTime,cancelled?}]，已排序）
 // 2026-09-07：支援已停課場次——整梯完整場次都列出（含已停課），已停課的紅字標「（停課）」；
 // 標頭堂數只算未停課的（=course.totalSessions 語意），不含已停課那幾堂。
-const regSessionsBlock = (sessions) => {
+const regSessionsBlock = (sessions, lang = 'zh') => {
   if (!Array.isArray(sessions) || !sessions.length) return '';
   const validCount = sessions.filter(s => !s.cancelled).length;
+  const cancelledMark = L(lang, '（停課）', ' (cancelled)', '（休講）');
   const rows = sessions.map(s => s.cancelled
-    ? `<div style="color:#C0392B">${esc(fmtRegSession(s))}（停課）</div>`
-    : `<div>${esc(fmtRegSession(s))}</div>`
+    ? `<div style="color:#C0392B">${esc(fmtRegSession(s, lang))}${cancelledMark}</div>`
+    : `<div>${esc(fmtRegSession(s, lang))}</div>`
   ).join('');
-  const countLabel = validCount < sessions.length ? `共 ${validCount} 堂，不含已停課場次` : `共 ${validCount} 堂`;
+  const countLabel = validCount < sessions.length
+    ? L(lang, `共 ${validCount} 堂，不含已停課場次`, `${validCount} session${validCount === 1 ? '' : 's'} in total, not counting cancelled sessions`, `全${validCount}回（休講の回は含みません）`)
+    : L(lang, `共 ${validCount} 堂`, `${validCount} session${validCount === 1 ? '' : 's'} in total`, `全${validCount}回`);
   return `
         <div style="background:#F7F3F3;border-radius:8px;padding:16px;margin:12px 0;font-size:13px;line-height:1.9;text-align:left">
-          <div style="font-weight:600;color:#8B1A1A;margin-bottom:6px">課程場次（${countLabel}）</div>
+          <div style="font-weight:600;color:#8B1A1A;margin-bottom:6px">${L(lang, `課程場次（${countLabel}）`, `Sessions (${countLabel})`, `開講日程（${countLabel}）`)}</div>
           ${rows}
         </div>`;
 };
@@ -434,40 +489,44 @@ const regSessionsBlock = (sessions) => {
 // 報名收到 → 請完成繳費（transfer 且有 bank 才顯示匯款帳號；cash 顯示櫃檯繳費；bank=null 不顯示帳號）
 // installmentInfo：{firstAmount, totalAmount, totalPeriods} — 有分期時 fee 傳入的已是「第一期」金額，
 // 這裡只是額外標明全期總額，避免會員誤以為 fee 就是全部要繳清的金額
-const sendRegistrationReceived = async (to, { cc, typeLabel, memberName, itemName, gymId, fee, paymentMethod, bank, sessions, installmentInfo, attachments } = {}) => {
-  const gymName = REG_GYM_LABEL[gymId] || '';
-  const money = (n) => `NT$${Number(n || 0).toLocaleString()}`;
+const sendRegistrationReceived = async (to, { cc, typeLabel, memberName, itemName, gymId, fee, paymentMethod, bank, sessions, installmentInfo, attachments, lang: langIn } = {}) => {
+  const lang = langIn || (await langByEmail(to)) || 'zh';
+  const gymName = regGym(lang, gymId);
+  const typeText = regType(lang, typeLabel);
+  const money = MONEY;
   const isTransfer = paymentMethod === 'transfer';
   const hasFee = Number(fee) > 0;
   const payBlock = hasFee ? `
         <div style="background:#FFF6E9;border:1px solid #E0C08A;border-radius:8px;padding:16px;margin:12px 0">
-          <div style="font-size:16px;color:#8B1A1A"><strong>應繳金額${installmentInfo ? '（簽約當下・第1期）' : ''}：${money(fee)}</strong></div>
-          ${installmentInfo ? `<div style="font-size:12px;color:#666;margin-top:2px">此課程為分期付款，共 ${installmentInfo.totalPeriods} 期，全期總額 ${money(installmentInfo.totalAmount)}，其餘各期將於到期時另行通知</div>` : ''}
-          <div style="font-size:13px;color:#666;margin-top:4px">${isTransfer ? '請於 3 日內完成轉帳匯款' : '請至櫃檯完成繳費'}</div>
+          <div style="font-size:16px;color:#8B1A1A"><strong>${L(lang, `應繳金額${installmentInfo ? '（簽約當下・第1期）' : ''}：`, `Amount due${installmentInfo ? ' (at signing · installment 1)' : ''}: `, `お支払い金額${installmentInfo ? '（契約時・第1回）' : ''}：`)}${money(fee)}</strong></div>
+          ${installmentInfo ? `<div style="font-size:12px;color:#666;margin-top:2px">${L(lang, `此課程為分期付款，共 ${installmentInfo.totalPeriods} 期，全期總額 ${money(installmentInfo.totalAmount)}，其餘各期將於到期時另行通知`, `This course is paid in installments (${installmentInfo.totalPeriods} in total, total ${money(installmentInfo.totalAmount)}). We will notify you of the remaining installments when they fall due.`, `このコースは分割払いです（全${installmentInfo.totalPeriods}回、総額${money(installmentInfo.totalAmount)}）。残りの回は期限が近づいたら別途ご連絡します。`)}</div>` : ''}
+          <div style="font-size:13px;color:#666;margin-top:4px">${isTransfer ? L(lang, '請於 3 日內完成轉帳匯款', 'Please complete the bank transfer within 3 days', '3日以内にお振り込みください') : L(lang, '請至櫃檯完成繳費', 'Please pay at the front desk', 'フロントでお支払いください')}</div>
         </div>` : '';
   const bankBlock = (isTransfer && bank) ? `
         <div style="background:#FBF5F5;border:1px solid #E8D5D5;border-radius:8px;padding:16px;margin:12px 0">
-          <div style="font-weight:600;color:#8B1A1A;margin-bottom:6px">匯款帳號（${gymName}）</div>
-          <div><strong>銀行：</strong>${esc(bank.bankName || '')} ${esc(bank.branch || '')}</div>
-          <div><strong>帳號：</strong>${esc(bank.account || '')}</div>
-          <div><strong>戶名：</strong>${esc(bank.accountName || '')}</div>
+          <div style="font-weight:600;color:#8B1A1A;margin-bottom:6px">${L(lang, `匯款帳號（${gymName}）`, `Bank account (${gymName})`, `振込口座（${gymName}）`)}</div>
+          <div><strong>${L(lang, '銀行：', 'Bank: ', '銀行：')}</strong>${esc(bank.bankName || '')} ${esc(bank.branch || '')}</div>
+          <div><strong>${L(lang, '帳號：', 'Account no.: ', '口座番号：')}</strong>${esc(bank.account || '')}</div>
+          <div><strong>${L(lang, '戶名：', 'Account holder: ', '口座名義：')}</strong>${esc(bank.accountName || '')}</div>
         </div>` : '';
   // 2026-09-07：課程報名（週課，非工作坊）附課程服務同意書 PDF——不再另外獨立寄送，直接附於本信。
   const contractNote = (Array.isArray(attachments) && attachments.length)
-    ? '<p style="font-size:13px;color:#666">附件為本次報名之課程服務同意書 PDF（依報名資訊自動產生），請妥善保存。</p>'
+    ? `<p style="font-size:13px;color:#666">${L(lang, '附件為本次報名之課程服務同意書 PDF（依報名資訊自動產生），請妥善保存。', 'Attached is the Course Service Agreement PDF for this registration (generated automatically from your registration details). Please keep it safe. The PDF is in Chinese.', '添付は今回のお申し込みのコースサービス同意書PDFです（お申し込み情報から自動作成）。大切に保管してください。PDFは中国語です。')}</p>`
     : '';
+  const typeTitle = L(lang, `${esc(typeLabel)}報名成功`, `${esc(typeText)} registration received`, `${esc(typeText)}のお申し込みを受け付けました`);
+  const gymParen = gymName ? L(lang, `（${gymName}）`, ` (${gymName})`, `（${gymName}）`) : '';
   return sendEmail({
     to, cc: (cc && cc.length) ? cc : undefined,
-    subject: `【紅石攀岩】${typeLabel}報名成功${hasFee ? '，請完成繳費' : ''}`,
+    subject: L(lang, `【紅石攀岩】${typeLabel}報名成功${hasFee ? '，請完成繳費' : ''}`, `[RedRock] ${typeText} registration received${hasFee ? ' – please complete payment' : ''}`, `【RedRock】${typeText}のお申し込みを受け付けました${hasFee ? '（お支払いをお願いします）' : ''}`),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#8B1A1A">${esc(typeLabel)}報名成功</h2>
-        <p>親愛的 ${esc(memberName)}，</p>
-        <p>已收到您的${esc(typeLabel)}報名：<strong>「${esc(itemName)}」</strong>${gymName ? `（${gymName}）` : ''}。${(isTransfer && hasFee) ? '館方確認收款後將再寄出確認信。' : ''}</p>
-        ${regSessionsBlock(sessions)}${payBlock}${bankBlock}
-        ${(isTransfer && bank) ? '<p style="font-size:13px;color:#666">匯款後請保留末五碼，或於「我的課程／我的比賽」上傳，以利館方核對。</p>' : ''}
+        <h2 style="color:#8B1A1A">${typeTitle}</h2>
+        <p>${HELLO(lang, memberName)}</p>
+        <p>${L(lang, `已收到您的${esc(typeLabel)}報名：<strong>「${esc(itemName)}」</strong>${gymParen}。${(isTransfer && hasFee) ? '館方確認收款後將再寄出確認信。' : ''}`, `We have received your ${esc(typeText)} registration: <strong>“${esc(itemName)}”</strong>${gymParen}. ${(isTransfer && hasFee) ? 'We will send a confirmation email once the gym confirms your payment.' : ''}`, `${esc(typeText)}のお申し込みを受け付けました：<strong>「${esc(itemName)}」</strong>${gymParen}。${(isTransfer && hasFee) ? 'ジムが入金を確認しましたら、確認メールをお送りします。' : ''}`)}</p>
+        ${regSessionsBlock(sessions, lang)}${payBlock}${bankBlock}
+        ${(isTransfer && bank) ? `<p style="font-size:13px;color:#666">${L(lang, '匯款後請保留末五碼，或於「我的課程／我的比賽」上傳，以利館方核對。', 'After transferring, please keep the last 5 digits of your transfer account, or upload them under “My Courses / My Competitions”, so the gym can verify your payment.', 'お振り込み後は、口座の下5桁を控えておくか、「マイコース／マイ大会」にアップロードしてください。ジムでの確認がスムーズになります。')}</p>` : ''}
         ${contractNote}
-        <p style="color:#999;font-size:12px">紅石攀岩 RedRock | redrocktaiwan.com</p>
+        ${FOOT(lang)}
       </div>
     `,
     attachments: (Array.isArray(attachments) && attachments.length) ? attachments : undefined,
@@ -475,19 +534,22 @@ const sendRegistrationReceived = async (to, { cc, typeLabel, memberName, itemNam
 };
 
 // 報名確認 → 已收款；extraNoticeHtml 供運動按摩等額外注意事項
-const sendRegistrationConfirmed = async (to, { cc, typeLabel, memberName, itemName, gymId, extraNoticeHtml, sessions } = {}) => {
-  const gymName = REG_GYM_LABEL[gymId] || '';
+const sendRegistrationConfirmed = async (to, { cc, typeLabel, memberName, itemName, gymId, extraNoticeHtml, sessions, lang: langIn } = {}) => {
+  const lang = langIn || (await langByEmail(to)) || 'zh';
+  const gymName = regGym(lang, gymId);
+  const typeText = regType(lang, typeLabel);
+  const gymParen = gymName ? L(lang, `（${gymName}）`, ` (${gymName})`, `（${gymName}）`) : '';
   return sendEmail({
     to, cc: (cc && cc.length) ? cc : undefined,
-    subject: `【紅石攀岩】${typeLabel}報名確認`,
+    subject: L(lang, `【紅石攀岩】${typeLabel}報名確認`, `[RedRock] ${typeText} registration confirmed`, `【RedRock】${typeText}のお申し込みが確定しました`),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#8B1A1A">${esc(typeLabel)}報名確認</h2>
-        <p>親愛的 ${esc(memberName)}，</p>
-        <p>您的${esc(typeLabel)} <strong>「${esc(itemName)}」</strong>${gymName ? `（${gymName}）` : ''} 已<strong>確認收款</strong>！</p>
-        ${regSessionsBlock(sessions)}${extraNoticeHtml || ''}
-        <p>期待與您見面！如有疑問請聯繫館方。</p>
-        <p style="color:#999;font-size:12px">紅石攀岩 RedRock | redrocktaiwan.com</p>
+        <h2 style="color:#8B1A1A">${L(lang, `${esc(typeLabel)}報名確認`, `${esc(typeText)} Registration Confirmed`, `${esc(typeText)}のお申し込み確定`)}</h2>
+        <p>${HELLO(lang, memberName)}</p>
+        <p>${L(lang, `您的${esc(typeLabel)} <strong>「${esc(itemName)}」</strong>${gymParen} 已<strong>確認收款</strong>！`, `Your ${esc(typeText)} <strong>“${esc(itemName)}”</strong>${gymParen} — <strong>payment confirmed</strong>!`, `${esc(typeText)}<strong>「${esc(itemName)}」</strong>${gymParen}の<strong>入金を確認しました</strong>！`)}</p>
+        ${regSessionsBlock(sessions, lang)}${extraNoticeHtml || ''}
+        <p>${L(lang, '期待與您見面！如有疑問請聯繫館方。', 'We look forward to seeing you! Please contact the gym if you have any questions.', 'お会いできるのを楽しみにしています！ご不明な点はジムまでお問い合わせください。')}</p>
+        ${FOOT(lang)}
       </div>
     `,
   });
@@ -519,16 +581,17 @@ const sendMassageRegistered = async (to, { cc, memberName, itemName, gymId, fee,
 };
 
 // 課程服務同意書（合約）PDF——報名完成後（僅週課，非工作坊/體驗）自動寄送，附件為簽署後的合約 PDF
-const sendCourseContractPdf = async ({ to, cc, memberName, courseName, pdfBuffer }) => {
+const sendCourseContractPdf = async ({ to, cc, memberName, courseName, pdfBuffer, lang: langIn }) => {
+  const lang = langIn || (await langByEmail(to)) || 'zh';
   return sendEmail({
     to, cc: (cc && cc.length) ? cc : undefined,
-    subject: `【紅石攀岩】${courseName} 課程服務同意書`,
+    subject: L(lang, `【紅石攀岩】${courseName} 課程服務同意書`, `[RedRock] ${courseName} – Course Service Agreement`, `【RedRock】${courseName} コースサービス同意書`),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#8B1A1A">課程服務同意書</h2>
-        <p>親愛的 ${esc(memberName)}，</p>
-        <p>附件為您報名「<strong>${esc(courseName)}</strong>」的課程服務同意書 PDF（依報名資訊自動產生），請妥善保存，如有疑問請聯繫館方。</p>
-        <p style="color:#999;font-size:12px">紅石攀岩 RedRock | redrocktaiwan.com</p>
+        <h2 style="color:#8B1A1A">${L(lang, '課程服務同意書', 'Course Service Agreement', 'コースサービス同意書')}</h2>
+        <p>${HELLO(lang, memberName)}</p>
+        <p>${L(lang, `附件為您報名「<strong>${esc(courseName)}</strong>」的課程服務同意書 PDF（依報名資訊自動產生），請妥善保存，如有疑問請聯繫館方。`, `Attached is the Course Service Agreement PDF for your registration for “<strong>${esc(courseName)}</strong>” (generated automatically from your registration details). Please keep it safe, and contact the gym if you have any questions. The PDF is in Chinese.`, `添付は「<strong>${esc(courseName)}</strong>」へのお申し込みに基づくコースサービス同意書PDFです（お申し込み情報から自動作成）。大切に保管してください。ご不明な点はジムまでお問い合わせください。PDFは中国語です。`)}</p>
+        ${FOOT(lang)}
       </div>
     `,
     attachments: [{
@@ -539,16 +602,17 @@ const sendCourseContractPdf = async ({ to, cc, memberName, courseName, pdfBuffer
 };
 
 // 定期票服務同意書（合約）PDF——買定期票(buy_pass)/線上續約(pass_renewal)完成後自動寄送
-const sendPassContractPdf = async ({ to, cc, memberName, passTypeName, pdfBuffer }) => {
+const sendPassContractPdf = async ({ to, cc, memberName, passTypeName, pdfBuffer, lang: langIn }) => {
+  const lang = langIn || (await langByEmail(to)) || 'zh';
   return sendEmail({
     to, cc: (cc && cc.length) ? cc : undefined,
-    subject: `【紅石攀岩】${passTypeName} 定期票服務同意書`,
+    subject: L(lang, `【紅石攀岩】${passTypeName} 定期票服務同意書`, `[RedRock] ${passTypeName} – Pass Service Agreement`, `【RedRock】${passTypeName} チケットサービス同意書`),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#8B1A1A">定期票服務同意書</h2>
-        <p>親愛的 ${esc(memberName)}，</p>
-        <p>附件為您購買/續約「<strong>${esc(passTypeName)}</strong>」的定期票服務同意書 PDF（依交易資訊自動產生），請妥善保存，如有疑問請聯繫館方。</p>
-        <p style="color:#999;font-size:12px">紅石攀岩 RedRock | redrocktaiwan.com</p>
+        <h2 style="color:#8B1A1A">${L(lang, '定期票服務同意書', 'Pass Service Agreement', 'チケットサービス同意書')}</h2>
+        <p>${HELLO(lang, memberName)}</p>
+        <p>${L(lang, `附件為您購買/續約「<strong>${esc(passTypeName)}</strong>」的定期票服務同意書 PDF（依交易資訊自動產生），請妥善保存，如有疑問請聯繫館方。`, `Attached is the Pass Service Agreement PDF for your purchase/renewal of “<strong>${esc(passTypeName)}</strong>” (generated automatically from your transaction details). Please keep it safe, and contact the gym if you have any questions. The PDF is in Chinese.`, `添付は「<strong>${esc(passTypeName)}</strong>」のご購入／更新に基づくチケットサービス同意書PDFです（取引情報から自動作成）。大切に保管してください。ご不明な点はジムまでお問い合わせください。PDFは中国語です。`)}</p>
+        ${FOOT(lang)}
       </div>
     `,
     attachments: [{
@@ -561,21 +625,23 @@ const sendPassContractPdf = async ({ to, cc, memberName, passTypeName, pdfBuffer
 // ── 家長 Waiver 簽署連結 ─────────────────────────────────────────
 const sendParentWaiverLink = async (memberId, memberName, parentEmail, parentName, token) => {
   const url = `${CLIENT_URL}/waiver/parent/${token}`;
+  // 語言：先看家長信箱對應的會員偏好；沒有就用未成年會員本人的偏好
+  const lang = (await langByEmail(parentEmail)) || (await langByMemberId(memberId)) || 'zh';
   return sendEmail({
     to: parentEmail,
-    subject: `【紅石攀岩】請完成 ${memberName} 的法定代理人簽署（風險安全聲明書＋墜落測驗同意書）`,
+    subject: L(lang, `【紅石攀岩】請完成 ${memberName} 的法定代理人簽署（風險安全聲明書＋墜落測驗同意書）`, `[RedRock] Please complete the legal guardian signature for ${memberName} (Liability Waiver + Fall Test Consent Form)`, `【RedRock】${memberName} さんの法定代理人の署名をお願いします（リスク・安全に関する同意書＋墜落テスト同意書）`),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#8B1A1A">紅石攀岩 RedRock</h2>
-        <p>${esc(parentName || '法定代理人')} 您好，</p>
-        <p>未成年會員 <strong>${esc(memberName)}</strong> 已完成本人簽署，需法定代理人（家長）一同簽署 <strong>風險安全聲明書</strong> 與 <strong>墜落測驗同意書</strong> 才能生效。</p>
-        <p style="color:#666;font-size:13px">點擊下方連結，於同一頁面簽一次名即可完成兩份文件。</p>
-        <a href="${url}" style="display:inline-block;margin:20px 0;padding:12px 28px;background:#8B1A1A;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">前往簽署</a>
+        <h2 style="color:#8B1A1A">${L(lang, '紅石攀岩 RedRock', 'RedRock Climbing Gym', 'RedRock クライミングジム')}</h2>
+        <p>${L(lang, `${esc(parentName || '法定代理人')} 您好，`, `Hello ${esc(parentName || 'legal guardian')},`, `${esc(parentName || '法定代理人')} 様`)}</p>
+        <p>${L(lang, `未成年會員 <strong>${esc(memberName)}</strong> 已完成本人簽署，需法定代理人（家長）一同簽署 <strong>風險安全聲明書</strong> 與 <strong>墜落測驗同意書</strong> 才能生效。`, `The minor member <strong>${esc(memberName)}</strong> has signed. The legal guardian (parent) must also sign the <strong>Liability Waiver</strong> and the <strong>Fall Test Consent Form</strong> for them to take effect.`, `未成年の会員 <strong>${esc(memberName)}</strong> さんは本人の署名を完了しました。有効にするには、法定代理人（保護者）も <strong>リスク・安全に関する同意書</strong> と <strong>墜落テスト同意書</strong> に署名していただく必要があります。`)}</p>
+        <p style="color:#666;font-size:13px">${L(lang, '點擊下方連結，於同一頁面簽一次名即可完成兩份文件。', 'Click the link below and sign once on the same page to complete both documents.', '下のリンクをクリックし、同じページで一度署名するだけで2つの書類が完了します。')}</p>
+        <a href="${url}" style="display:inline-block;margin:20px 0;padding:12px 28px;background:#8B1A1A;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">${L(lang, '前往簽署', 'Go to sign', '署名する')}</a>
         <p style="color:#999;font-size:12px">
-          按鈕點不開嗎？請複製下方網址貼到瀏覽器開啟：<br>
+          ${L(lang, '按鈕點不開嗎？請複製下方網址貼到瀏覽器開啟：', 'Button not working? Copy the link below into your browser:', 'ボタンが開けない場合は、下のURLをコピーしてブラウザに貼り付けてください：')}<br>
           <a href="${url}" style="color:#8B1A1A;word-break:break-all">${url}</a>
         </p>
-        <p style="color:#999;font-size:12px">此連結 72 小時內有效。若非本人操作請忽略此信。</p>
+        <p style="color:#999;font-size:12px">${L(lang, '此連結 72 小時內有效。若非本人操作請忽略此信。', 'This link is valid for 72 hours. If you did not expect this, please ignore this email.', 'このリンクの有効期限は72時間です。お心当たりがない場合は、このメールを無視してください。')}</p>
       </div>
     `,
   });
@@ -584,20 +650,21 @@ const sendParentWaiverLink = async (memberId, memberName, parentEmail, parentNam
 // ── 比賽報名法定代理人簽署連結（比賽 token 在 competitionRegistrations、專屬頁 /competitions/waiver/parent）──
 const sendParentCompetitionWaiverLink = async ({ memberName, competitionName, parentEmail, parentName, token }) => {
   const url = `${CLIENT_URL}/competitions/waiver/parent/${token}`;
+  const lang = (await langByEmail(parentEmail)) || 'zh';
   return sendEmail({
     to: parentEmail,
-    subject: `【紅石攀岩】請完成 ${memberName} 的法定代理人簽署（${competitionName} 比賽風險聲明書）`,
+    subject: L(lang, `【紅石攀岩】請完成 ${memberName} 的法定代理人簽署（${competitionName} 比賽風險聲明書）`, `[RedRock] Please complete the legal guardian signature for ${memberName} (${competitionName} competition risk waiver)`, `【RedRock】${memberName} さんの法定代理人の署名をお願いします（${competitionName} 大会リスク同意書）`),
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <h2 style="color:#8B1A1A">紅石攀岩 RedRock</h2>
-        <p>${esc(parentName || '法定代理人')} 您好，</p>
-        <p>未成年選手 <strong>${esc(memberName)}</strong> 已報名 <strong>${esc(competitionName)}</strong>，需法定代理人（家長／監護人）簽署比賽風險聲明書，報名才會生效。</p>
-        <a href="${url}" style="display:inline-block;margin:20px 0;padding:12px 28px;background:#8B1A1A;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">前往簽署</a>
+        <h2 style="color:#8B1A1A">${L(lang, '紅石攀岩 RedRock', 'RedRock Climbing Gym', 'RedRock クライミングジム')}</h2>
+        <p>${L(lang, `${esc(parentName || '法定代理人')} 您好，`, `Hello ${esc(parentName || 'legal guardian')},`, `${esc(parentName || '法定代理人')} 様`)}</p>
+        <p>${L(lang, `未成年選手 <strong>${esc(memberName)}</strong> 已報名 <strong>${esc(competitionName)}</strong>，需法定代理人（家長／監護人）簽署比賽風險聲明書，報名才會生效。`, `The minor athlete <strong>${esc(memberName)}</strong> has registered for <strong>${esc(competitionName)}</strong>. The legal guardian (parent) must sign the competition risk waiver for the registration to take effect.`, `未成年の選手 <strong>${esc(memberName)}</strong> さんが <strong>${esc(competitionName)}</strong> に申し込みました。申し込みを有効にするには、法定代理人（保護者）に大会のリスク同意書へ署名していただく必要があります。`)}</p>
+        <a href="${url}" style="display:inline-block;margin:20px 0;padding:12px 28px;background:#8B1A1A;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">${L(lang, '前往簽署', 'Go to sign', '署名する')}</a>
         <p style="color:#999;font-size:12px">
-          按鈕點不開嗎？請複製下方網址貼到瀏覽器開啟：<br>
+          ${L(lang, '按鈕點不開嗎？請複製下方網址貼到瀏覽器開啟：', 'Button not working? Copy the link below into your browser:', 'ボタンが開けない場合は、下のURLをコピーしてブラウザに貼り付けてください：')}<br>
           <a href="${url}" style="color:#8B1A1A;word-break:break-all">${url}</a>
         </p>
-        <p style="color:#999;font-size:12px">此連結 72 小時內有效。若非本人操作請忽略此信。</p>
+        <p style="color:#999;font-size:12px">${L(lang, '此連結 72 小時內有效。若非本人操作請忽略此信。', 'This link is valid for 72 hours. If you did not expect this, please ignore this email.', 'このリンクの有効期限は72時間です。お心当たりがない場合は、このメールを無視してください。')}</p>
       </div>
     `,
   });
@@ -813,6 +880,7 @@ const sendCoachCourseNotice = async (to, { coachName, title, body }) => {
 
 module.exports = {
   esc,
+  normLang, L, langByEmail, langByMemberId, // 信件語言輔助（見檔案上方「信件語言」說明）
   sendPassGiftNotice,
   sendCourseClosureNotice, // HTML 跳脫（供各路由組信件時共用）
   sendEmail,

@@ -375,15 +375,17 @@ router.post('/member/forgot-password',
 
         const emailService = require('../services/emailService');
         const resetUrl = `${process.env.CLIENT_MEMBER_URL || 'https://app.redrocktaiwan.com'}/member/reset-password?token=${resetToken}`;
+        const lang = emailService.normLang(doc.data().preferredLang);   // 會員在 App 存的語言偏好（沒有＝中文）
+        const L = emailService.L;
         await emailService.sendEmail({
           to: req.body.email,
-          subject: '【紅石攀岩】密碼重設連結',
+          subject: L(lang, '【紅石攀岩】密碼重設連結', '[RedRock] Password reset link', '【RedRock】パスワード再設定リンク'),
           html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-            <h2 style="color:#8B1A1A">紅石攀岩 RedRock</h2>
-            <p>親愛的 ${emailService.esc(doc.data().name)}，</p>
-            <p>您申請了密碼重設，請點擊下方按鈕設定新密碼：</p>
-            <a href="${resetUrl}" style="display:inline-block;margin:20px 0;padding:12px 28px;background:#8B1A1A;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">🔑 重設密碼</a>
-            <p style="color:#999;font-size:12px">此連結 24 小時內有效。若非本人操作請忽略此信。</p>
+            <h2 style="color:#8B1A1A">${L(lang, '紅石攀岩 RedRock', 'RedRock Climbing Gym', 'RedRock クライミングジム')}</h2>
+            <p>${L(lang, `親愛的 ${emailService.esc(doc.data().name)}，`, `Dear ${emailService.esc(doc.data().name)},`, `${emailService.esc(doc.data().name)} 様`)}</p>
+            <p>${L(lang, '您申請了密碼重設，請點擊下方按鈕設定新密碼：', 'You requested a password reset. Please click the button below to set a new password:', 'パスワードの再設定が申請されました。下のボタンをクリックして、新しいパスワードを設定してください：')}</p>
+            <a href="${resetUrl}" style="display:inline-block;margin:20px 0;padding:12px 28px;background:#8B1A1A;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">${L(lang, '🔑 重設密碼', '🔑 Reset password', '🔑 パスワードを再設定')}</a>
+            <p style="color:#999;font-size:12px">${L(lang, '此連結 24 小時內有效。若非本人操作請忽略此信。', 'This link is valid for 24 hours. If you did not request this, please ignore this email.', 'このリンクの有効期限は24時間です。お心当たりがない場合は、このメールを無視してください。')}</p>
           </div>`,
         });
         }

@@ -150,6 +150,12 @@ router.put('/contract-terms', authenticate, async (req, res) => {
       if (!validTermsText(req.body[k])) throw { code: 'INVALID_TERMS', message: `${k} 條款格式不正確（須為非空字串，長度上限 ${CONTRACT_TERMS_MAX_LEN} 字）` };
       update[k] = String(req.body[k]);
     });
+    // 定期票條款英日文閱讀版（選填；空字串＝清除，改回「中文與預設相同才用內建翻譯」的規則）
+    ['passEn', 'passJa'].forEach(k => {
+      if (req.body[k] === undefined) return;
+      if (typeof req.body[k] !== 'string' || req.body[k].length > CONTRACT_TERMS_MAX_LEN) throw { code: 'INVALID_TERMS', message: `${k} 格式不正確` };
+      update[k] = req.body[k];
+    });
     await db.collection('systemSettings').doc('contractTerms').set(update, { merge: true });
     res.json({ message: '合約條款已更新' });
   } catch (err) {
@@ -159,14 +165,22 @@ router.put('/contract-terms', authenticate, async (req, res) => {
 });
 
 // GET /settings/contract-terms/member - 會員可取得（不需要 staff token），供報名/購票合約條款檢閱步驟
+// 另回 passEn／passJa（定期票條款英日文閱讀版，簽署與 PDF 仍以中文為準）：文件有存 passEn／passJa 就用；
+// 沒有時，只有「中文條款與預設完全相同」才回內建翻譯；中文被改過卻沒有對應翻譯→回空字串（前端退回顯示中文）。
 router.get('/contract-terms/member', async (req, res) => {
   try {
     const db = getDb();
     const snap = await db.collection('systemSettings').doc('contractTerms').get();
     const data = snap.exists ? snap.data() : {};
+    const pass = typeof data.pass === 'string' && data.pass ? data.pass : DEFAULT_PASS_TERMS;
+    const { PASS_TERMS_EN, PASS_TERMS_JA } = require('../utils/contractTermsTranslations');
+    const passIsDefault = pass === DEFAULT_PASS_TERMS;
+    const pick = (stored, builtin) => (typeof stored === 'string' && stored) ? stored : (passIsDefault ? builtin : '');
     res.json({
       course: typeof data.course === 'string' && data.course ? data.course : DEFAULT_COURSE_TERMS,
-      pass: typeof data.pass === 'string' && data.pass ? data.pass : DEFAULT_PASS_TERMS,
+      pass,
+      passEn: pick(data.passEn, PASS_TERMS_EN),
+      passJa: pick(data.passJa, PASS_TERMS_JA),
     });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });

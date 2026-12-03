@@ -708,6 +708,18 @@ router.put('/member/profile',
 );
 
 // ── PUT /auth/member/password - 會員登入後修改密碼 ───────────────
+// ── PUT /auth/member/lang：會員存「介面語言偏好」（zh／en／ja）──
+// 會員在 App 切換語言時前端呼叫；系統寄 Email 等通知時依此偏好選語言（沒有偏好＝中文）。
+// 子帳號（isChildAccount）寄信會用家長的信箱，語言以家長帳號的偏好為準，所以不需要為子帳號另外存。
+router.put('/member/lang', authenticateMember, async (req, res) => {
+  try {
+    const lang = req.body && req.body.lang;
+    if (!['zh', 'en', 'ja'].includes(lang)) return res.status(400).json({ error: 'INVALID_LANG', message: 'lang 須為 zh、en 或 ja' });
+    await getDb().collection('members').doc(req.member.id).update({ preferredLang: lang, preferredLangAt: new Date() });
+    res.json({ success: true, lang });
+  } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
+});
+
 router.put('/member/password',
   authenticateMember,
   [

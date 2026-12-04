@@ -62,7 +62,23 @@ const isCurrentCourseStudent = async (memberId) => {
 //   team＝當期紅石攀岩隊隊員、vip＝紅石 VIP、student_pass＝進行中課程學員或有效 90 日票／半年票會員、
 //   partner_team＝友館（心流、爬森）攀岩隊員（會員自己選友館，費用先套該級、標待核對，櫃檯比對名單，不符改回其他級）、
 //   other＝以上皆非（訪客一律此級，除非自選友館）。可疊的資格取最低價（不疊加）。
-const TIER_LABEL = { team: '攀岩隊員', vip: 'VIP', student_pass: '課程學員／90日票以上會員', partner_team: '友館攀岩隊員', other: '一般' };
+const TIER_LABEL = { staff: '員工', team: '攀岩隊員', vip: 'VIP', student_pass: '課程學員／90日票以上會員', partner_team: '友館攀岩隊員', other: '一般' };
+// 員工身份（2026-12-04）：啟用中的正職／兼職員工報名身份收費賽一律免費（不需在賽事另設價格）。
+// 員工帳號與會員帳號沒有直接連結，用「會員手機＝員工手機」比對（會員電話本身不可改）；管理員帳號不算。
+const isActiveStaffMemberById = async (memberId) => {
+  const db = getDb();
+  const mDoc = await db.collection(COLLECTIONS.MEMBERS).doc(memberId).get();
+  // 子帳號（家庭成員）與家長共用手機，不能因家長是員工就當員工
+  if (mDoc.exists && mDoc.data().isChildAccount === true) return false;
+  const phone = mDoc.exists ? String(mDoc.data().phone || '').trim() : '';
+  if (!phone) return false;
+  const { phoneVariants } = require('./memberService');
+  const snap = await db.collection('staff').where('phone', 'in', phoneVariants(phone)).get();
+  return snap.docs.some(d => {
+    const x = d.data();
+    return x.isActive !== false && ['full_time', 'part_time'].includes(x.role);
+  });
+};
 const hasActiveLongPass = async (memberId) => {
   const snap = await getDb().collection('memberPasses').where('memberId', '==', memberId).get();
   const today = taiwanToday();
@@ -82,6 +98,9 @@ const computeTieredFee = async ({ competition, birthday, memberId, partnerGymId 
   const cands = [{ tier: 'other', fee: price('tierOther') }];
   const isGuest = !memberId || String(memberId).startsWith('guest_');
   if (!isGuest) {
+    try {
+      if (await isActiveStaffMemberById(memberId)) cands.push({ tier: 'staff', fee: 0 });
+    } catch (e) { /* 比對失敗就當不是員工，不影響其他身份 */ }
     try {
       const mDoc = await getDb().collection(COLLECTIONS.MEMBERS).doc(memberId).get();
       const { isActiveTeamMember } = require('./teamMemberService');
@@ -104,7 +123,7 @@ const computeTieredFee = async ({ competition, birthday, memberId, partnerGymId 
       if (hit) { partnerGymName = hit.name; cands.push({ tier: 'partner_team', fee: price('tierPartnerTeam') }); }
     } catch (e) { if (e.code === 'FEES_NOT_CONFIGURED') throw e; }
   }
-  const order = ['team', 'vip', 'student_pass', 'partner_team', 'other'];
+  const order = ['staff', 'team', 'vip', 'student_pass', 'partner_team', 'other'];
   const win = cands.reduce((a, b) => (b.fee < a.fee || (b.fee === a.fee && order.indexOf(b.tier) < order.indexOf(a.tier))) ? b : a);
   const hasInsurance = competition.hasInsurance !== false;
   const insuranceFee = (!hasInsurance || win.fee === 0) ? 0
@@ -628,7 +647,7 @@ const registerForCompetition = async ({
     isMinor: !!isMinor,
     // 費用（用補課券抵費：報名費/保費皆 0，originalFee 留原價供查帳）
     registrationFee: makeupRight ? 0 : registrationFee,
-    tier: feeInfo.tier || null, // 身份收費賽：team／vip／student_pass／partner_team／other
+    tier: feeInfo.tier || null, // 身份收費賽：staff／team／vip／student_pass／partner_team／other
     originalFee: makeupRight ? registrationFee : null,
     insuranceFee: makeupRight ? 0 : insuranceFee, // 保費（成人/兒童，報名時鎖定；開發票/記營收從報名費扣除）
     isChild: !!isChild,

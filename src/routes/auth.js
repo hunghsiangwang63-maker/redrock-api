@@ -709,6 +709,40 @@ router.put('/member/profile',
   }
 );
 
+// ── POST /auth/member/logout-all - 登出所有裝置（2026-12-05）──────────────
+// 把此會員所有已發出的登入憑證作廢（含其他手機／瀏覽器；middleware/auth memberTokenRevoked 看 tokensRevokedAt），
+// 回傳新 token 讓「目前這台」繼續登入。**需輸入目前密碼**：避免拿到別人登入狀態的人用這支把真正的會員踢掉、
+// 同時替自己換到新憑證；密碼錯誤沿用登入的鎖定規則（錯 5 次鎖 15 分鐘）。沒有密碼的帳號（子帳號）不提供。
+router.post('/member/logout-all',
+  authenticateMember,
+  [body('currentPassword').notEmpty().withMessage('請輸入目前密碼')],
+  validate,
+  async (req, res) => {
+    try {
+      const bcrypt = require('bcryptjs');
+      const db = getDb();
+      const member = req.member;
+      const doc = await db.collection(COLLECTIONS.MEMBERS).doc(member.id).get();
+      const m = doc.exists ? doc.data() : null;
+      if (!m || !m.passwordHash) return res.status(400).json({ error: 'NO_PASSWORD', message: '此帳號尚未設定密碼，請先使用「忘記密碼」設定' });
+      const now = new Date();
+      if (m.loginLockedUntil) {
+        const lu = m.loginLockedUntil.toDate?.() || new Date(m.loginLockedUntil._seconds * 1000);
+        if (lu > now) return res.status(429).json({ error: 'ACCOUNT_LOCKED', message: `錯誤次數過多，請 ${Math.ceil((lu - now) / 60000)} 分鐘後再試` });
+      }
+      if (!(await bcrypt.compare(req.body.currentPassword, m.passwordHash))) {
+        const failCount = (m.loginFailCount || 0) + 1;
+        const upd = { loginFailCount: failCount };
+        if (failCount >= 5) upd.loginLockedUntil = new Date(now.getTime() + 15 * 60000);
+        await doc.ref.update(upd);
+        return res.status(400).json({ error: 'WRONG_PASSWORD', message: '目前密碼不正確' });
+      }
+      await doc.ref.update({ loginFailCount: 0, loginLockedUntil: null, tokensRevokedAt: now, updatedAt: now });
+      res.json({ success: true, message: '已登出所有其他裝置', token: signToken({ memberId: member.id, type: 'member' }, '30d') });
+    } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
+  }
+);
+
 // ── PUT /auth/member/password - 會員登入後修改密碼 ───────────────
 // ── PUT /auth/member/lang：會員存「介面語言偏好」（zh／en／ja）──
 // 會員在 App 切換語言時前端呼叫；系統寄 Email 等通知時依此偏好選語言（沒有偏好＝中文）。

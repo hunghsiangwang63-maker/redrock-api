@@ -6,12 +6,13 @@ const { isManagerRole } = require('../utils/roles');
 // 就在回應標頭 X-Refreshed-Token 帶一張新的 30 天 token，會員端自動換上（只要 30 天內有使用就不必重新登入）。
 const MEMBER_TOKEN_TTL = '30d';
 const MEMBER_REFRESH_AFTER_SEC = 24 * 3600;
-// 改密碼後舊 token 失效：token 發出時間早於會員「最後改密碼時間」(passwordChangedAt) 就視為無效（秒為單位比較，同一秒內新發的 token 有效）。
+// 改密碼／「登出所有裝置」後舊 token 失效：token 發出時間早於會員「最後改密碼時間」(passwordChangedAt) 就視為無效（秒為單位比較，同一秒內新發的 token 有效）。
 const memberTokenRevoked = (decoded, memberData) => {
   try {
-    const ch = memberData && memberData.passwordChangedAt;
-    if (!ch || !decoded || !decoded.iat) return false;
-    const ms = ch.toDate ? ch.toDate().getTime() : (ch._seconds ? ch._seconds * 1000 : new Date(ch).getTime());
+    if (!memberData || !decoded || !decoded.iat) return false;
+    // 取「最後改密碼」與「登出所有裝置」兩個時間較晚者：token 發出時間早於它就失效
+    const toMs = (ch) => !ch ? 0 : (ch.toDate ? ch.toDate().getTime() : (ch._seconds ? ch._seconds * 1000 : new Date(ch).getTime()));
+    const ms = Math.max(toMs(memberData.passwordChangedAt) || 0, toMs(memberData.tokensRevokedAt) || 0);
     return !!ms && decoded.iat < Math.floor(ms / 1000);
   } catch (e) { return false; }
 };
@@ -207,7 +208,7 @@ const authenticateMember = async (req, res, next) => {
     if (!memberDoc.exists) {
       return res.status(401).json({ error: 'MEMBER_NOT_FOUND' });
     }
-    if (memberTokenRevoked(decoded, memberDoc.data())) return res.status(401).json({ error: 'INVALID_TOKEN', message: '密碼已變更，請重新登入' });
+    if (memberTokenRevoked(decoded, memberDoc.data())) return res.status(401).json({ error: 'INVALID_TOKEN', message: '登入已失效（密碼已變更或已登出所有裝置），請重新登入' });
     req.member = { id: decoded.memberId, ...memberDoc.data() };
     maybeRefreshMemberToken(res, decoded);
     next();
@@ -230,7 +231,7 @@ const authenticateAny = async (req, res, next) => {
     if (decoded.type === 'member') {
       const memberDoc = await db.collection(COLLECTIONS.MEMBERS).doc(decoded.memberId).get();
       if (!memberDoc.exists) return res.status(401).json({ error: 'MEMBER_NOT_FOUND' });
-      if (memberTokenRevoked(decoded, memberDoc.data())) return res.status(401).json({ error: 'INVALID_TOKEN', message: '密碼已變更，請重新登入' });
+      if (memberTokenRevoked(decoded, memberDoc.data())) return res.status(401).json({ error: 'INVALID_TOKEN', message: '登入已失效（密碼已變更或已登出所有裝置），請重新登入' });
       req.member = { id: decoded.memberId, ...memberDoc.data() };
       maybeRefreshMemberToken(res, decoded);
     } else if (decoded.staffId) {

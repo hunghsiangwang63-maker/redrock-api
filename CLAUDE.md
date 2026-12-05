@@ -1602,3 +1602,17 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - ✅ **通知區規則（`alertDeletable`）**：**可刪**＝類型為休館停課補課通知／因場次取消的體驗預約／比賽退費已完成，或 `kind` 為 `refund_done`／`reject`（比賽退費完成、報名被駁回）；**不可刪**＝「待補文件」（`kind:'action'`）與「轉帳／繳費資訊被退回」（其餘）——處理完會自動消失。比賽「已駁回」「退費已完成」刪除時同時送原本「知道了」的伺服器請求（`dismiss-rejection`／`dismiss-refund-alert`），所以別的裝置也會消失；其餘只在本機隱藏。**新增新種類通知預設不可刪**，要開放就加進 `alertDeletable`。
 - ⚠️ **驗證限制**：只驗 ESLint `no-undef`＋兩個 target 打包＋版本碼一致；**沒有在手機或瀏覽器實際滑過**（手感、按鈕位置、與卡片導頁的互動都未看過）。已請使用者實測。
 - 📌 **日後新增首頁卡片**：若要可滑刪，用 `SwipeToDelete` 包起來並給穩定的隱藏鍵；真實資料型卡片只做「隱藏」，不要真的刪。
+
+## 目前進度（2026-12-05）— 陳品翰 12/19 模擬賽費用改 0＋身份收費賽新增「員工」身份＋商品「出庫」功能（後端 `0ac19fd`／`8fe154c`，前端 `3c58ee4`／`5c9200e`，已推送部署，員工端 `staff-0be1d9c9282d044b`）
+### ① 陳品翰 20261219 攀岩隊模擬賽費用改 0（純資料，使用者 12/4 指示「員工（正職／兼職）免費」）
+- 會員 `c2b26867…`（0905583683，同時是正職員工）報名 `competitionRegistrations/52342e42-1e38-4989-83bf-034ecb4efdf3`（賽事 `17443cf1-…`）原為一般身份 400、現金、待收款，**無轉帳單、無交易**。改為 `registrationFee:0`（原價存 `originalFee`）、`paymentMethod:'free_tier'`、`paymentStatus:'confirmed'`、`paidFree:true`、`paidConfirmedBy:'admin:staff-free'`、`feeCorrectionNote`；備份 `~/Documents/Codex/2026-10-23/3-4-app-app-redrocktaiwan-com/work/backup-comp-reg-chenpinhan.json`（非 repo 內，已略過簽名圖）。
+### ② 身份收費賽新增「員工」身份（`competitionService.computeTieredFee`）
+- ✅ **規則**：啟用中（`isActive!==false`）的 **正職（`full_time`）／兼職（`part_time`）** 員工，報名 `competitionType:'tiered'` 賽事費用 0、保險 0，身份標籤 `tier:'staff'`（顯示「員工」）；與其他身份取最低價（同價時員工優先）；**不需在賽事另設價格欄位**；費用 0 的報名沿用既有流程自動標 `free_tier`／已確認。**管理員帳號（`super_admin`）不算員工**（使用者說「正職／兼職」，管理員是否算尚未決定）。
+- 🔗 **怎麼認出員工**：員工帳號與會員帳號**沒有直接連結（`staff` 沒有 `memberId`）**，用「會員手機＝員工手機」比對（`isActiveStaffMemberById`，`memberService.phoneVariants` 容許 +886／0 開頭寫法）。**子帳號（`isChildAccount`）一律不算**（與家長共用手機，否則員工的孩子會免費）。員工手機與會員資料手機不同就比對不到、算一般價，要手動改資料。比對失敗只當作非員工，不擋報名。
+- 🧪 **驗證（真實資料，`computeCompetitionFee` 對 12/19 賽事）**：啟用中正職／兼職 11 位全部 `staff 0`；已停用的辜柏鈞、張榕仍 `other 400`；Debby Chu 本人（super_admin）`other 400`；江幸樺／賴維治的子帳號 `other 400`；一般會員與訪客 `other 400`。**沒有實際用員工帳號走一次報名畫面**；員工端報名名單的「員工」標籤只驗打包。已報名的人不會自動重算。
+### ③ 商品管理新增「出庫」（`POST /products/:id/stockout`；員工端 `SalesPage` 的商品列「入庫」旁紅色「出庫」鈕）
+- ✅ **權限比照入庫（`products.restock`）**：管理員／館長／正職＋值班中的人（含兼職值班）；值班者只能出庫自己值班的館別（`gymId` 強制取值班館）；兼職個人帳號（未值班）不可。
+- ✅ **規則**：數量必須是大於 0 的整數（`INVALID_QUANTITY`）；**不可超過目前庫存**（`INSUFFICIENT_STOCK`，訊息帶目前庫存；**與入庫「最低扣到 0」不同，出庫是直接拒絕**）；變體不存在 `VARIANT_NOT_FOUND`、商品不存在 404；用 Firestore **交易**讀寫防兩人同時超扣；`stockLogs` 記 `type:'stockout'`（`quantity`＝出庫數正數、`remainingStock`、`note`、`staffId`、`gymId`；倉庫為 `warehouse`）。前端彈窗顯示出庫場館（依上方場館選擇；超級管理員選「全館」＝倉庫）、變體（附目前庫存）、數量、備註（選填，建議寫原因），送出前前端也先擋超量，錯誤訊息顯示在彈窗內。
+- 🧪 **驗證**：假商品＋假場館 7 種情境（正常、超量、0、小數、錯變體、倉庫、扣到剛好 0）全符合，測資已清；線上對不存在商品送出庫回 404、數量 0 回 400（不寫入）。**畫面沒有實際操作，真實商品沒出庫過**。
+- ⚠️ **未做**：①**沒有出庫查詢畫面**——「入庫紀錄」只列 `type:'restock'`，出庫只存在 `stockLogs`（使用者尚未決定要不要擴充成「入出庫紀錄」並加 Excel）②出庫不會自動加到另一館（調撥要自己到另一邊入庫）。
+- 📌 **查「某商品出庫明細」**：直接查 `stockLogs`（`productName`／`variantId`／`gymId`／`type:'stockout'`）。

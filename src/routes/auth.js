@@ -531,6 +531,40 @@ router.post('/waiver/parent/:token',
   }
 );
 
+// ── POST /auth/staff/logout-all - 員工「登出其他所有裝置」（2026-12-05）──────────
+// 把「自己」帳號所有已發出的登入憑證作廢（含其他電腦／手機的個人登入，以及用此帳號打卡值班的憑證；
+// 沿用 forceLogoutAfter 機制，middleware/auth 的 isTokenRevoked 會擋），回傳新 token 讓目前這台繼續登入。
+// 需輸入目前密碼（防止拿到登入狀態的人自己換新憑證、同時把本人踢掉）；密碼錯誤沿用員工登入的鎖定規則（連錯 10 次鎖 10 分鐘）。
+router.post('/staff/logout-all',
+  authenticate,
+  [body('currentPassword').notEmpty().withMessage('請輸入目前密碼')],
+  validate,
+  async (req, res) => {
+    try {
+      const db = getDb();
+      const bcrypt = require('bcryptjs');
+      const loginLock = require('../utils/loginLock');
+      const ref = db.collection(COLLECTIONS.STAFF).doc(req.staff.id);
+      const doc = await ref.get();
+      const st = doc.exists ? doc.data() : null;
+      if (!st || !st.passwordHash) return res.status(400).json({ error: 'NO_PASSWORD', message: '此帳號沒有設定密碼' });
+      const lock = loginLock.checkLocked(st);
+      if (lock.locked) return res.status(429).json({ error: 'ACCOUNT_LOCKED', message: `密碼錯誤次數過多，帳號已鎖定，請 ${lock.mins} 分鐘後再試` });
+      if (!(await bcrypt.compare(req.body.currentPassword, st.passwordHash))) {
+        const r = await loginLock.registerFail(COLLECTIONS.STAFF, doc.id, st);
+        if (r.locked) return res.status(429).json({ error: 'ACCOUNT_LOCKED', message: `密碼錯誤次數過多，帳號鎖定 ${r.mins} 分鐘` });
+        return res.status(400).json({ error: 'WRONG_PASSWORD', message: `目前密碼不正確（剩餘 ${r.remaining} 次）` });
+      }
+      await loginLock.clearFail(COLLECTIONS.STAFF, doc.id);
+      // 設為「目前這一秒的開頭」：之前簽發的 token（iat 較早）失效；稍後簽的新 token（iat 為本秒）不受影響
+      const cut = new Date(Math.floor(Date.now() / 1000) * 1000);
+      await ref.update({ forceLogoutAfter: cut, updatedAt: new Date() });
+      const token = signToken({ staffId: doc.id, gymId: st.gymId, role: st.role, type: 'staff' });
+      res.json({ success: true, message: '已登出其他所有裝置', token });
+    } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
+  }
+);
+
 // ── POST /auth/staff/force-logout-all - 強制登出全部員工/館別電腦（super_admin）──
 // 用途：開始裝置認證管制前，作廢所有既有 token（super_admin 本人除外）→
 // 員工/站台下次操作即 401 SESSION_REVOKED，重新登入時走裝置綁定驗證。

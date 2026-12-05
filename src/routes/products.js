@@ -619,7 +619,7 @@ router.get('/export', authenticate, requireManager, async (req, res) => {
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 
-// ── 入庫紀錄查詢（2026-11-26）：stockLogs type=restock；GET /products/restock-logs、/restock-logs/download ──
+// ── 入庫紀錄查詢（2026-11-26；12/05 擴充為入出庫，type=restock／stockout／不帶＝全部）：stockLogs；GET /products/restock-logs、/restock-logs/download ──
 // 單一欄位時間範圍查詢（createdAt）＋記憶體過濾 type/館別/商品關鍵字（本專案慣例，避免複合索引）
 // 權限：products.restock（含值班）；值班與非超級管理員只看自己館，超級管理員可指定館別或看全部
 async function queryRestockLogs(req) {
@@ -635,7 +635,9 @@ async function queryRestockLogs(req) {
   const snap = await db.collection('stockLogs')
     .where('createdAt', '>=', dayjs(from).startOf('day').toDate())
     .where('createdAt', '<', dayjs(to).add(1, 'day').startOf('day').toDate()).get();
-  let logs = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(l => l.type === 'restock');
+  // 入出庫紀錄（2026-12-05）：type=restock 只看入庫、stockout 只看出庫、其餘（預設）兩者都列
+  const typeQ = ['restock', 'stockout'].includes(req.query.type) ? req.query.type : 'all';
+  let logs = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(l => typeQ === 'all' ? (l.type === 'restock' || l.type === 'stockout') : l.type === typeQ);
   if (gymFilter) logs = logs.filter(l => l.gymId === gymFilter);
   if (q) logs = logs.filter(l => String(l.productName || '').toLowerCase().includes(q));
   logs.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
@@ -651,10 +653,13 @@ async function queryRestockLogs(req) {
     return {
       id: l.id, createdAt: t ? t.toISOString() : null, date: t ? dayjs(t).format('YYYY-MM-DD HH:mm') : '',
       productId: l.productId || '', productName: l.productName || '', variantName, gymId: l.gymId || '',
-      quantity: l.quantity || 0, note: l.note || '', staffName: staffs[l.staffId]?.name || '',
+      type: l.type, quantity: l.quantity || 0, remainingStock: l.type === 'stockout' && l.remainingStock != null ? l.remainingStock : null,
+      note: l.note || '', staffName: staffs[l.staffId]?.name || '',
     };
   });
-  return { rows, from, to, gymId: gymFilter, total: rows.reduce((a, r) => a + (r.quantity || 0), 0) };
+  const sumOf = (t) => rows.filter(r => r.type === t).reduce((a, r) => a + (r.quantity || 0), 0);
+  // total＝入庫合計（沿用舊欄位）；stockoutTotal＝出庫合計
+  return { rows, from, to, gymId: gymFilter, type: typeQ, total: sumOf('restock'), restockTotal: sumOf('restock'), stockoutTotal: sumOf('stockout') };
 }
 router.get('/restock-logs', authenticate, checkPermission('products.restock'), async (req, res) => {
   try { res.json(await queryRestockLogs(req)); }
@@ -665,12 +670,12 @@ router.get('/restock-logs/download', authenticate, checkPermission('products.res
     const XLSX = require('xlsx');
     const r = await queryRestockLogs(req);
     const GYM = { 'gym-hsinchu': '新竹館', 'gym-shilin': '士林館' };
-    const rows = r.rows.map(x => ({ '日期時間': x.date, '館別': GYM[x.gymId] || x.gymId || '倉庫', '商品': x.productName, '規格': x.variantName, '入庫數量': x.quantity, '備註': x.note, '經手人': x.staffName }));
+    const rows = r.rows.map(x => ({ '日期時間': x.date, '館別': GYM[x.gymId] || x.gymId || '倉庫', '類型': x.type === 'stockout' ? '出庫' : '入庫', '商品': x.productName, '規格': x.variantName, '數量': x.quantity, '出庫後剩餘': x.remainingStock ?? '', '備註': x.note, '經手人': x.staffName }));
     const ws = require('../utils/xlsxSafe').sanitizeSheet(XLSX.utils.json_to_sheet(rows));
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, '入庫紀錄');
+    XLSX.utils.book_append_sheet(wb, ws, '入出庫紀錄');
     const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-    res.setHeader('Content-Disposition', `attachment; filename=restock-${r.from}_${r.to}.xlsx`);
+    res.setHeader('Content-Disposition', `attachment; filename=stock-inout-${r.from}_${r.to}.xlsx`);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.send(buf);
   } catch (err) { res.status(err.status || 500).json({ error: err.code || 'SERVER_ERROR', message: err.message }); }

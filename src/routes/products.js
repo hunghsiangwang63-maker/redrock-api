@@ -550,12 +550,14 @@ router.get('/sales', authenticate, checkPermission('products.sell'), async (req,
 // ── POST /products/import - Excel 匯入 ───────────────────────────
 router.post('/import', authenticate, checkPermission('products.manage'), upload.single('file'), async (req, res) => {
   try {
-    const XLSX = require('xlsx');
     const db = getDb();
     const gymId = req.body.gymId || req.staff?.gymId || null;
-    const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json(sheet);
+    if (!req.file) return res.status(400).json({ error: 'NO_FILE', message: '請選擇 Excel 檔案' });
+    // 2026-12-05：改用 exceljs 解析（xlsxReader.js；避開 SheetJS 解析漏洞）。只收 .xlsx／.csv，上限 5000 列
+    const { readSheetRows, rowsToObjects } = require('../utils/xlsxReader');
+    let rows;
+    try { rows = rowsToObjects((await readSheetRows(req.file.buffer, { filename: req.file.originalname || '', maxRows: 5000 })).rows); }
+    catch (e) { return res.status(400).json({ error: e.code || 'PARSE_ERROR', message: e.message || '無法讀取檔案' }); }
     const productMap = {};
     for (const row of rows) {
       const key = `${row['品牌']||''}_${row['名稱']||''}_${row['類別']||''}`;

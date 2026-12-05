@@ -6,6 +6,7 @@
 const XLSX = require('xlsx');
 const dayjs = require('dayjs');
 const { sanitizeSheet } = require('./xlsxSafe');
+const { readSheetRows } = require('./xlsxReader');
 
 const MAX_PARTICIPANTS = 20;
 const HEADERS = ['姓名', '生日', '國籍', '身分證字號／護照號碼'];
@@ -51,11 +52,9 @@ function normalizeBirthday(v) {
   return iso;
 }
 
-function parseParticipantsBuffer(buf) {
-  const wb = XLSX.read(buf, { type: 'buffer' });
-  const sheetName = wb.SheetNames.includes('參加人員') ? '參加人員' : wb.SheetNames[0];
-  if (!sheetName) throw Object.assign(new Error('檔案內沒有工作表'), { code: 'EMPTY_FILE' });
-  const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, raw: true, defval: '' });
+// 2026-12-05：改用 exceljs 解析（見 xlsxReader.js，避開 SheetJS 解析漏洞）；改為非同步，列數上限 500（正常最多 20 人）
+async function parseParticipantsBuffer(buf, filename = '') {
+  const { rows } = await readSheetRows(buf, { preferSheet: '參加人員', filename, maxRows: 500, maxCols: 10 });
   // 表頭列（前 5 列內含「姓名」）必須存在，否則視為不是範本格式（避免把任意檔案內容當成參加者）
   const headerIdx = rows.slice(0, 5).findIndex(r => r.some(c => String(c).trim() === '姓名'));
   if (headerIdx < 0) throw Object.assign(new Error('找不到「姓名」欄位，請使用範本格式填寫'), { code: 'BAD_FORMAT' });

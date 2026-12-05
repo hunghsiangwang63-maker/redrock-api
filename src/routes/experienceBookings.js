@@ -311,14 +311,14 @@ router.get('/participants-template', (req, res) => {
   res.send(buf);
 });
 router.post('/participants-parse', (req, res) => {
-  sheetUpload.single('file')(req, res, (uerr) => {
+  sheetUpload.single('file')(req, res, async (uerr) => {
     if (uerr) return res.status(400).json({ code:'UPLOAD_ERROR', message: uerr.code === 'LIMIT_FILE_SIZE' ? '檔案過大（上限 2MB）' : '上傳失敗' });
     if (!req.file) return res.status(400).json({ code:'NO_FILE', message:'請選擇 Excel 檔案' });
-    if (!/\.(xlsx|xls|csv)$/i.test(req.file.originalname || '')) return res.status(400).json({ code:'BAD_TYPE', message:'僅支援 .xlsx／.xls／.csv 檔案' });
+    if (!/\.(xlsx|csv)$/i.test(req.file.originalname || '')) return res.status(400).json({ code:'BAD_TYPE', message:'僅支援 .xlsx／.csv 檔案（舊式 .xls 請另存為 .xlsx）' });
     try {
-      res.json({ success: true, ...parseParticipantsBuffer(req.file.buffer) });
+      res.json({ success: true, ...(await parseParticipantsBuffer(req.file.buffer, req.file.originalname || '')) });
     } catch (e) {
-      const known = ['EMPTY_FILE', 'TOO_MANY', 'BAD_FORMAT'].includes(e.code);
+      const known = ['EMPTY_FILE', 'TOO_MANY', 'BAD_FORMAT', 'BAD_TYPE', 'TOO_LARGE'].includes(e.code);
       res.status(400).json({ code: known ? e.code : 'PARSE_ERROR', message: known ? e.message : '無法讀取檔案，請使用範本格式' });
     }
   });

@@ -193,6 +193,7 @@ router.post('/member/login',
             loginFailCount: failCount,
             loginLockedUntil: lockUntil,
           });
+          require('../services/securityAlertService').memberLocked(member, memberDoc.id, MAX_FAIL, LOCK_MINUTES);   // 通知超級管理員（背景、不阻斷）
           return res.status(429).json({ error: 'ACCOUNT_LOCKED', message: `密碼錯誤已達 ${MAX_FAIL} 次，帳號鎖定 ${LOCK_MINUTES} 分鐘` });
         }
         await db.collection(COLLECTIONS.MEMBERS).doc(memberDoc.id).update({ loginFailCount: failCount });

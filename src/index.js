@@ -70,11 +70,13 @@ const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: 30, // 每 IP 每 15 分鐘 30 次登入嘗試（足夠正常櫃檯、擋暴力破解）
   standardHeaders: true, legacyHeaders: false,
   message: { error: 'TOO_MANY_REQUESTS', message: '嘗試次數過多，請稍後再試' },
+  handler: require('./services/securityAlertService').limiterHandler('登入'),   // 被限流時通知超級管理員（每 IP 每小時一次）
 });
 const forgotLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, max: 5, // 每 IP 每小時 5 次（防 Email 枚舉/濫發）
   standardHeaders: true, legacyHeaders: false,
   message: { error: 'TOO_MANY_REQUESTS', message: '請求過於頻繁，請稍後再試' },
+  handler: require('./services/securityAlertService').limiterHandler('忘記密碼'),
 });
 // 全域限流（防單一來源濫打/灌 Firestore 讀取費；分散式 DDoS 靠邊緣層另擋）。
 // ⚠ 額度要寬：館內 WiFi 全部會員手機＋站台共用同一對外 IP，會員 QR 頁每 3 秒輪詢一次

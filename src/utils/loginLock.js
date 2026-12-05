@@ -25,6 +25,7 @@ async function registerFail(collection, docId, data, now = new Date()) {
   if (failCount >= MAX_FAIL) {
     const lockUntil = new Date(now.getTime() + LOCK_MINUTES * 60000);
     await db.collection(collection).doc(docId).update({ loginFailCount: failCount, loginLockedUntil: lockUntil });
+    require('../services/securityAlertService').accountLocked(collection, docId, data, LOCK_MINUTES, MAX_FAIL);   // 通知超級管理員（背景、不阻斷）
     return { locked: true, mins: LOCK_MINUTES };
   }
   await db.collection(collection).doc(docId).update({ loginFailCount: failCount });

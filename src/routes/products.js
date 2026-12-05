@@ -189,6 +189,45 @@ router.post('/:id/restock', authenticate, checkPermission('products.restock'), a
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 
+// ── POST /products/:id/stockout - 出庫（指定館別；2026-12-05）────────────────
+// 權限與入庫相同（products.restock：管理員／館長／正職／值班含兼職值班）；值班只能出庫自己值班的館別。
+// 與入庫的差別：數量必須是正整數，且**不可超過目前庫存**（不會悄悄扣到 0，超過回 400 INSUFFICIENT_STOCK）；
+// 用交易讀寫避免兩人同時出庫超扣。stockLogs type:'stockout'（quantity＝出庫數，正數）。
+router.post('/:id/stockout', authenticate, checkPermission('products.restock'), async (req, res) => {
+  try {
+    const db = getDb();
+    const { variantId, quantity, note } = req.body;
+    const gymId = req.staff?.type === 'operator' ? req.staff.gymId : (req.body.gymId || req.staff?.gymId);
+    if (!gymId) return res.status(400).json({ error: 'GYM_REQUIRED', message: '請指定出庫場館' });
+    const qty = Number(quantity);
+    if (!Number.isInteger(qty) || qty <= 0) return res.status(400).json({ error: 'INVALID_QUANTITY', message: '出庫數量必須是大於 0 的整數' });
+    const ref = db.collection('products').doc(req.params.id);
+    let productName = '';
+    let remaining = 0;
+    await db.runTransaction(async (tx) => {
+      const doc = await tx.get(ref);
+      if (!doc.exists) throw { status: 404, code: 'NOT_FOUND', message: '找不到商品' };
+      productName = doc.data().name;
+      const target = (doc.data().variants || []).find(v => v.id === variantId);
+      if (!target) throw { status: 400, code: 'VARIANT_NOT_FOUND', message: '找不到此變體' };
+      const current = getGymStock(target, gymId);
+      if (qty > current) throw { status: 400, code: 'INSUFFICIENT_STOCK', message: `庫存不足：目前只有 ${current} 件，無法出庫 ${qty} 件` };
+      remaining = current - qty;
+      const variants = doc.data().variants.map(v => v.id === variantId ? setGymStock(v, gymId, remaining) : v);
+      tx.update(ref, { variants, updatedAt: new Date() });
+    });
+    await db.collection('stockLogs').add({
+      productId: req.params.id, productName, variantId, gymId,
+      type: 'stockout', quantity: qty, note: note || '', remainingStock: remaining,
+      staffId: req.staff.id, createdAt: new Date(),
+    });
+    res.json({ message: `已出庫 ${qty} 件（${gymId}），剩餘 ${remaining} 件`, remaining });
+  } catch (err) {
+    if (err && err.status) return res.status(err.status).json({ error: err.code, message: err.message });
+    res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
+  }
+});
+
 // ── PUT /products/:id/variants/:variantId/warehouse-stock - 設定倉庫庫存（僅總管理人員）──
 router.put('/:id/variants/:variantId/warehouse-stock', authenticate, checkPermission('products.warehouse'), async (req, res) => {
   try {

@@ -1635,3 +1635,13 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - 📝 **班別說明修正（共用於所有專班頁面）**：優惠那一句「自開課日起 2 個月無限練習」改為「自開課日起無限練習(一般專班為 2 個月，個別專班依該梯次說明；新竹/士林紅石通用)、上課日可免費租用岩鞋」（原文備份 `~/Documents/Codex/2026-10-23/3-4-app-app-redrocktaiwan-com/work/backup-category-special-desc.json`，非 repo 內）。**公開課程頁有 stale-while-revalidate 快取（直接改資料庫不會失效，最久 24 小時）→ 經使用者同意重新部署後端清快取（`f3f23466`，22:55，單筆讀取 55～57ms），線上已顯示新文字。**日後直接改班別／課程說明想立即生效，也需 `invalidateCoursesCache`（本機腳本呼叫不會清到 Railway 上的快取）或重新部署。**
 - 💬 **已在 Meta Business Suite（IG 士林館對話）回覆呂璇**（使用者指示「直接幫我回覆」，22:57 發出）：報名連結、不用到現場、用會員帳號登入報名並繳費、第一堂預定 12/13（日）12:00、後續三堂時間再討論、一個月免費入場從第一堂起算。**第一次輸入時畫面位置偏移、文字沒進輸入框（沒有送出任何東西）；重新點輸入框、確認文字後才送出，對話只多一則新訊息。**
 - 📌 **日後「先收款、日期之後才排」的專班**：照本做法（先排第一堂、單堂價暫設總價→報名後改回單堂價→館方加開其餘場次帶入學員）；若這類需求變多，才值得做方案 B。
+
+## 目前進度（2026-12-05 續3）— 資安檢視與強化（分支 `security-deps`／`logout-all` 已合併；`xlsx-safe-read` 待核准）
+> 使用者問「最近很多資安問題，系統防護能力如何？」→ 逐項檢視後依序處理。
+- 🔍 **檢視結論**：Firestore 規則 deny-all（所有存取只走後端 Admin SDK）、helmet、CORS 白名單、多組 rate limit（全域 1200/min、登入 30/15min、忘記密碼 5/h…）、裝置綁定、登入鎖定都已在；弱點主要在相依套件。
+- ✅ **套件更新**：後端 `npm audit fix`（33→15 項，剩 1 高〔`xlsx` 無修補版〕＋14 中〔firebase-admin／exceljs／uuid 需大版本〕）、移除未使用的 `nodemailer`；前端 4→0。
+- ✅ **會員「登出其他所有裝置」**：`POST /auth/member/logout-all`（需目前密碼；錯 5 次鎖 15 分鐘）寫 `members.tokensRevokedAt`，`memberTokenRevoked` 取它與 `passwordChangedAt` 較大者比對 token `iat`，回傳新 token 讓本機維持登入。選單文字「登出其他所有裝置」。**同一瀏覽器的其他分頁共用 localStorage，所以不會被登出（設計如此）；`session-check` 輪詢改進分支（api `0b7b55c`／web `6a880d0`）未合併，待使用者決定。**
+- ✅ **xlsx 解析改 exceljs（分支 `xlsx-safe-read`，api `bdb5542`、web `bb142b5`，未推送）**：新 `utils/xlsxReader.js`（`readSheetRows`／`rowsToObjects`；只收 `.xlsx`〔檢查 PK 檔頭〕與 `.csv`，拒舊式 `.xls`，列數上限）。取代兩處解析：免登入「體驗參加人員上傳」（`participantsSheet.parseParticipantsBuffer` 改 async、上限 500 列）與員工商品匯入（`/products/import`，上限 5000 列）。**`xlsx` 套件仍用於產生（寫出）檔案，不受該漏洞影響（漏洞在解析不受信任檔案）。** 前端選檔器改只收 `.xlsx`（商品）、`.xlsx,.csv`（參加人員）。驗證：新舊解析結果比對（含 Excel 日期序號、民國／斜線生日、缺欄位、超過 20 人）全相同；惡意／異常檔（純文字、壞 zip、舊 xls、空檔、6000 列、`__proto__` 表頭）皆被擋且無原型汙染；用真實路由測商品匯入寫入正確（測資已刪）。**CSV 為新支援（舊版讀不了中文表頭 CSV）。**
+- ✅ **登入異常通知（`services/securityAlertService.js`，api `321d9a5`）**：員工／館別電腦帳號被鎖、會員帳號被鎖、同一 IP 登入／忘記密碼被限流 → 通知所有超級管理員（`notifyRoleInGym` role super_admin，type `security_alert`）；同一帳號 6 小時、同一 IP 1 小時內只通知一次（記憶體節流，重啟重置）；永不阻斷登入。已用注入式假通知＋真實 express-rate-limit 測過。
+- ✅ **員工「登出其他裝置」（api `d82286c`、web `5eed7a2`）**：`POST /auth/staff/logout-all`（需目前密碼；沿用員工鎖定規則）設 `forceLogoutAfter`＝當秒起點，回新 token；員工端頂欄多「登出其他裝置」鈕（僅個人帳號登入顯示）。實測：舊個人憑證與值班憑證皆 401、新 token 200、錯誤密碼 400。**畫面未實際登入點過。**
+- ⏳ **待使用者核准**：`xlsx-safe-read` 兩個 repo 的合併、推送、部署；部署後 Railway 要等新部署 SUCCESS 再驗證。

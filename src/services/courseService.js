@@ -2918,6 +2918,8 @@ const enrollTrial = async ({ memberId, memberName, sessionId, gymId, trialFee, b
   const sessionDoc = await db.collection(SESSION_COLLECTION).doc(sessionId).get();
   if (!sessionDoc.exists) throw { code: 'SESSION_NOT_FOUND', message: '找不到試上場次' };
   const session = sessionDoc.data();
+  // 單堂「關閉補課名額」同時不可試上（2026-12-06；與 enrollMakeup 同一欄位 makeupClosed）
+  if (session.makeupClosed === true) throw { code: 'TRIAL_SESSION_CLOSED', message: '此場次已關閉試上名額，請改選其他場次' };
 
   const dup = await db.collection(ENROLLMENT_COLLECTION)
     .where('memberId', '==', memberId).where('sessionId', '==', sessionId)
@@ -3158,6 +3160,7 @@ const getTrialSessions = async (gymId, fromDate, toDate, opts = {}) => {
     // 額滿仍可候補（waitlist 未滿）→ 保留列出（前端標「額滿・可候補」）；正取+候補皆滿才排除
     .filter(s => {
       if (!trialCourses[s.courseId] || s.status === 'cancelled') return false;
+      if (s.makeupClosed === true) return false; // 單堂關閉補課名額＝同時不開放試上（2026-12-06）
       const full = (s.enrolledCount || 0) >= (s.maxStudents || 0);
       if (!full) return true;
       const mw = trialCourses[s.courseId].maxWaitlist;

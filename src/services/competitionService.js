@@ -506,6 +506,10 @@ const registerForCompetition = async ({
   if (!String(practiceGym || '').trim()) {
     throw { code: 'MISSING_PRACTICE_GYM', message: '請填寫平常練習岩館' };
   }
+  // 緊急聯絡人（姓名＋電話）所有賽事必填（2026-12-06：免註冊公開頁原標「選填」，金瑞琦等 4 筆兒童賽報名因此沒有；關係欄仍選填）
+  if (!String(emergencyContact || '').trim() || !String(emergencyPhone || '').trim()) {
+    throw { code: 'MISSING_EMERGENCY_CONTACT', message: '請填寫緊急聯絡人姓名與電話' };
+  }
 
   if (competition.status !== 'open') {
     throw { code: 'REGISTRATION_CLOSED', message: '此賽事目前未開放報名' };

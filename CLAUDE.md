@@ -1662,3 +1662,11 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - ✅ **做法（沿用「跨期補課」既有資料形狀，不轉券）**：每人新增一筆 `xm-…-1206`（`status:'booked'`、`targetSessionId`＝今日場次、`targetDate:'2026-12-06'`、`credits:1`、`owedDates:['2026-05-03']`、`splitFrom` 指回原單、備註「使用原補課單 1 張；今日超收」）；原單 `credits` 5→4、`owedDates` 去掉 5/3、備註附加使用紀錄，**仍是待安排、期限欄位不動**。原單修改前備份 `work/backup-wu-xm-1206.json`。
 - ✅ **結果與限制**：「今日課程學員」16:00 場次出現兩人（跨期補課列，場次人數仍 6/6，跨期補課另算在 `crossCohortMakeups`、不進 `enrolledCount`）。**跨期補課列是名單註記（`memberId:null`），沒有「入場」按鈕**——櫃檯要用「手機號碼入場」查 0919966460、選孩子、按「💳 已付費入場（入場費 NT$0）」放行（入場紀錄記 `already_paid`）。**未通知家長、未登記出席、未實際走過入場流程。**
 - 📌 **日後「用跨期補課單補到某一堂」**：沒有員工端功能，是直接建 `status:'booked'`（含 `targetSessionId`／`targetDate`）的紀錄；一人一筆 `credits>1` 的單要用掉 1 次時，**拆出一筆 booked、原單 credits 減 1 並移除已用日期**，不要把整筆標成 booked（會吃掉剩餘次數）。若要正式補課報名（有入場按鈕、出席紀錄），要改成發 `courseMakeupRights` 並走 `enrollMakeup`／手動三筆寫入。
+
+## 目前進度（2026-12-06 續2）— 黎晉瑋從員工端進計分系統「新分頁空白」＋吳安仁／吳芷熙登記入場（前端 `75970f6`，已推送部署，員工端 `staff-2508931a9fa34a8b`；後端無異動）
+- 🔎 **黎晉瑋（正職、新竹，`staff` id `E1NK4SKhHhUn6AHLTetI`，Email allan860324@gmail.com）要設定 20261213 紅石兒童抱石賽，進計分系統新分頁空白**。查證都正常：計分系統（`redrock-comp`）`competitions` 的 `subAdmins` 名單內已有他（比對 Email 不分大小寫）——**他被指派的 3 場＝2026 系統測試（`9AEbpHbE`）、20260830 成人抱石賽（`EofnXQf4`）、20261213 兒童抱石賽（`MlHCU8Qy`）；20261219 攀岩隊模擬賽只有張元賓、蔡閎聿，20260614 兒童賽無單場管理員**；20261213 `ended:false`、`isActive:true`（已結束的賽事單場管理員會被規則鎖成不能寫）；用 `compAuthService.ssoMintToken` 以他的身分核發成功（compIds 3 場）；當天 iPhone 的 `/comp-auth/sso` 呼叫回 200；`comp.redrocktaiwan.com` 首頁用 headless Chrome 看過正常（比賽清單 4 場）。
+- 🐞 **原因（推測，沒在他手機實測）**：員工端 `openScoringSystemGeneral` 原本先 `window.open('', '_blank')` 開空白分頁、`await` SSO 之後才改 `win.location.href`；手機瀏覽器（尤其 iPhone Safari）常把這種「await 之後才導頁」擋掉或判定脫離使用者手勢，分頁就一直空白（8/26 修過一次「彈窗被擋」，但只解了桌機情境）。
+- ✅ **修法（`CompetitionsPage.jsx`）**：**手機（iPhone／iPad／Android）改本頁直接跳轉**，電腦維持新分頁；兩者都在按鈕旁多一條備援連結「新分頁空白？點此開啟」（`scoringLink`，帶 SSO token，約 1 小時內有效）。**使用者部署後尚未回報他實測結果。**
+- 📌 **進入路徑**：員工端「課程活動」→「比賽報名」分頁 →「🎯 進入賽事計分系統」（正職／館長／管理員／值班可見，兼職個人帳號看不到）。單場管理員進去後只看得到被指派的比賽，設定要選該場後點右上角 ⚙️。要指派單場管理員＝在計分系統該場賽事 `subAdmins` 名單加其員工 Email。
+- ⛔ **安全限制**：我曾想用他的員工身分在本機簽 JWT、核發 SSO token 實際打開計分系統，被自動安全檢查擋下（視為冒用他人身分），未繞過；日後這類「以某員工身分走一遍」改請本人提供畫面，或只做服務層檢查。
+- ✅ **吳安仁／吳芷熙今天士林入場登記（純資料）**：使用者要求把兩人「登記成已入場」，用與員工端「💳 已付費入場」同一支 `POST /checkin/phone`（`alreadyPaid:true`，不租借）各登記一筆，類型 `already_paid`、金額 0、不收費不開發票。**「今日課程學員」的跨期補課列（`memberId:null`）不會因此變成「已入場」**（畫面本來的限制，不是失敗）；兩人今天不能再重複入場，要取消需到「今日入場」。

@@ -1714,3 +1714,10 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - ✅ **到期日統一 2027-02-23（使用者「都設定到 2/23」）**：此課程所有 `available` 補課券（林芸靚 2、洪紹祖 4，共調整 2 張原 2027-01-24 的）`expiresAt` 設為 2027-02-23（台灣 00:00，存 2027-02-23T16:00Z）；保留 `originalExpiresAt`、`expiryNote`。備份 `~/Documents/Codex/2026-10-23/3-4-app-app-redrocktaiwan-com/work/backup-teen-expiry-1207.json`、補發券編號 `backup-teen-makeup-fix-created-1207.json`／`backup-hong-makeup-fix2-created-1207.json`（非 repo 內）。**未通知學員／家長。**
 - ⚠️ **注意**：①此課程之後再有請假／取消請假，`reconcile` 新發的券有效期依班別 `makeupDeadlineDays:60`（課程結束日起算）自行計算，**不一定等於 2/23**②洪紹祖補課候選 275 堂（依新班別補課去處）；實際可選要看各場次名額③直接改課程 `maxLeaves` 繞過員工端編輯畫面，員工端課程編輯再存檔時以畫面欄位為準。
 - 📌 **日後「改課程請假上限／補課券張數」**：改完要對已請假的學員跑 `reconcileMakeupEntitlement(db, memberId, courseId)`（或等下一次請假事件自動重算）才會補發／作廢；統一到期日直接改 `courseMakeupRights.expiresAt`（台灣日 00:00）並留 `originalExpiresAt`。
+
+## 目前進度（2026-12-07 續3）— 補課券效期規則整理＋假補總表：券連回請假報名、欄位改名「補課券說明」（前端 `e9c44af` 已推送部署，員工端 `staff-e997a6172e3abbb9`；資料修正無程式異動）
+- 📐 **補課券效期規則（`courseService.makeupExpiryDayjs`）**：到期日 = 課程「固定補課到期日 `makeupDeadlineDate`」若有就直接用；否則 = **課程結束日 + `makeupDeadlineDays`**（預設 60 天，班別／梯次可覆寫，梯次優先）；存成該日台灣 00:00。券發出後到期日固定，之後改班別或課程的天數**不會回頭改已發的券**；手動發的券與人工指定日期的券不被規則重算。
+- 🔎 **「到期 2/23」其實是 2/24（我誤報）**：資料庫存 `2027-02-23T16:00:00Z`＝台灣 2027-02-24 00:00（12/26＋60 天），總表顯示 2027-02-24 是對的；我 12/7 前面幾段寫「統一到 2/23」是看 UTC 日期寫錯。**日後報到期日一律用台灣日期，不要拿 UTC 日期。**
+- 🐞 **假補總表數字（使用者問「為什麼假補總表的數字不對」，未說明是哪個數字）**：該列查到兩點——①到期日顯示 2/24 與我說的 2/23 不一致（見上）②洪紹祖 12/5 的請假旁備註重複三次「（補課券至…）」：我用 `reconcileMakeupEntitlement(db, memberId, courseId)` 補發的券 `originalEnrollmentId` 是 null，總表只好依發券順序分配。總張數（林芸靚 2、洪紹祖 4）本來就對。使用者指示「處理 2 就好」。
+- ✅ **券連回請假報名（純資料，備份 `~/Documents/Codex/2026-10-23/3-4-app-app-redrocktaiwan-com/work/backup-teen-link-1207.json`）**：每次請假應有 2 張——林芸靚 11/7＝2、洪紹祖 11/21＝2、12/5＝2；補連 4 張（`originalEnrollmentId` 指對應請假報名、加 `linkNote`）；重查總表每次請假旁各 1～2 個標示，與張數一致。📌 **日後用 `reconcileMakeupEntitlement` 補發時，第 5 個參數帶 `enrollment`（請假報名）才會連到該次請假**；已補發過的用上述方式補連。
+- ✅ **欄位改名**：員工端課程「請假補課總表」（全部課程、單一課程兩個表格）表頭「補課券」→「**補課券說明**」（該欄顯示的是「（補課券至 YYYY-MM-DD）」說明文字，不是張數）；Excel 下載沒有這一欄、不受影響。

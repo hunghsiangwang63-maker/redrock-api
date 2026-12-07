@@ -955,6 +955,14 @@ const REGISTRATION_LIST_FIELDS = [
   'refundAccountName', 'refundBankCode', 'refundBankName', 'refundRequested', 'registeredAt',
   'registrationFee', 'rejectedByStaff', 'revenueRecorded', 'source', 'staffNote', 'status',
   'updatedAt', 'waitlistPosition', 'wasReturned', 'webhookError', 'webhookSentAt', 'webhookStatus',
+  // 2026-12-06 補：10/7 起新增的欄位原本沒進這份投影——重新推送計分系統（startScoringSync／retry）用本清單讀報名，
+  // practiceGym 被投影掉 → 計分系統選手的 team／practiceGym 被覆寫成空字串（20261213 兒童賽 43 人全被清空）；
+  // 名單頁的身份標籤／補課券抵費／免費身份也因 tier、paidByMakeup、paidFree 不在清單而不顯示。
+  // 只補「功能性」欄位；員工內部備註類（correctionNote 等）與簽名圖、同意書快照刻意不加。
+  'practiceGym', 'tier', 'originalFee', 'competitionType', 'isCurrentStudent', 'paidFree', 'paidByMakeup', 'makeupRightId',
+  'checkedInBy', 'paidConfirmedAt', 'promotedAt', 'claimedFromGuest', 'partnerGymRejectedAt', 'partnerGymRejectedBy',
+  'refundedAt', 'refundedBy', 'refundReason', 'refundAmount', 'refundAlertDismissed', 'rejectedAlertDismissed',
+  'refundSentDate', 'refundSentLastFive', 'result',
 ];
 
 const getCompetitionRegistrations = async (competitionId) => {
@@ -971,7 +979,7 @@ const getCompetitionRegistrations = async (competitionId) => {
 // 會員「我的紀錄」查自己的比賽報名——沿用 REGISTRATION_LIST_FIELDS（已排除簽名圖），
 // 排掉 staffNote（員工內部備註，不給會員看）、額外加 result（3.375.0 比賽成績回寫，會員
 // 端顯示組別名次用，該既有清單建立時間早於此功能、未收錄，故單獨補上）。
-const MEMBER_REG_FIELDS = [...REGISTRATION_LIST_FIELDS.filter(f => f !== 'staffNote'), 'result'];
+const MEMBER_REG_FIELDS = [...new Set([...REGISTRATION_LIST_FIELDS.filter(f => f !== 'staffNote'), 'result'])];
 const getMemberRegistrations = async (memberId) => {
   const db = getDb();
   const snap = await db.collection(COLLECTIONS.COMPETITION_REGISTRATIONS)

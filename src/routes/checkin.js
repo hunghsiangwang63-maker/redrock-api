@@ -1187,9 +1187,80 @@ router.get('/history',
 );
 
 
+// ── 「今日課程學員」名單點「入場」的快速路徑（2026-12-08）──
+// 名單本身已用 getCourseAccess 篩出正式學員（排除退費／暫停審核中），點入場時不必再跑 verifyEntry（免費資格權威覆核，
+// 約 4～5 層先後往返）與金額計算（課程學員固定 0 元）。**保留全部會擋人的關卡**（同日重複／Waiver／墜測／分期逾期，
+// 沿用 runEntryGates），並重新驗證「這個場次真的是今天、本館、該學員仍是未凍結的正式學員」；任一項對不上就回傳 null，
+// 由原本完整流程接手（行為與以前完全相同）。入場紀錄與出席標記同時寫入（原本是先寫入再逐層查報名／課程／場次／出席）。
+// 與原流程唯一差異：持有 VIP／定期票的課程學員，入場類型記 course_access（原本會被覆寫成 vip／pass），費用皆為 0。
+async function courseListFastCheckin(req, res) {
+  const { memberId, gymId, courseSessionId } = req.body;
+  if (!memberId || !gymId || !courseSessionId) return null;
+  const db = getDb();
+  const [memberDoc, gate, sDoc, enSnap] = await Promise.all([
+    db.collection('members').doc(memberId).get(),
+    checkinService.runEntryGates(memberId, gymId, { expTicketMode: 'owns', installmentMemberId: memberId }),
+    db.collection('courseSessions').doc(courseSessionId).get(),
+    db.collection('courseEnrollments')
+      .where('sessionId', '==', courseSessionId).where('memberId', '==', memberId).where('status', '==', 'confirmed')
+      .select('refundPending', 'pausePending', 'pauseStatus').limit(1).get(),
+  ]);
+  if (!memberDoc.exists) return null;
+  if (gate.blocked) {
+    res.status(gate.httpStatus || 403).json({ reason: gate.reason, message: gate.message });
+    return true;
+  }
+  const sess = sDoc.exists ? sDoc.data() : null;
+  const en = enSnap.empty ? null : enSnap.docs[0].data();
+  if (!sess || sess.date !== taiwanToday() || sess.gymId !== gymId || sess.status === 'cancelled') return null;
+  if (!en || en.refundPending || en.pausePending || en.pauseStatus === 'paused') return null;
+
+  const member = memberDoc.data();
+  const checkInData = {
+    memberId, memberName: member.name, gymId,
+    entryType: 'course_access',
+    paymentMethod: req.body.paymentMethod || 'cash',
+    amountPaid: 0, entryFee: 0, entryOriginalFee: 0,
+    isTeamDiscount: false, legacyDiscount: false, partnerVendor: false, partnerGymMember: false,
+    fallTestWarning: gate.fallTestWarning || null,
+    rentShoes: false, shoesPrice: 0, rentChalk: false, chalkPrice: 0,
+    checkedInAt: new Date(), status: 'checked_in', isCancelled: false, source: 'phone',
+    paymentStatus: 'confirmed', courseSessionId,
+  };
+  const courseService = require('../services/courseService');
+  const [docRef] = await Promise.all([
+    db.collection('checkIns').add(checkInData),
+    // 點「入場」＝出席（present）；出席寫入失敗不阻斷入場（前端會補標）
+    courseService.markAttendance({ sessionId: courseSessionId, memberId, staffId: req.staff.id, status: 'present' })
+      .then(() => true).catch(e => { console.error('快速入場標記出席失敗（不阻斷）:', e.message); return false; })
+      .then(ok => { checkInData._attendanceMarked = ok; }),
+  ]);
+  const attendanceMarked = !!checkInData._attendanceMarked;
+  delete checkInData._attendanceMarked;
+  const needsPromotion = member.isChildAccount === true && member.birthday
+    && dayjs().diff(member.birthday, 'year') >= 18;
+  res.json({
+    message: '入場成功', fastPath: true, attendanceMarked,
+    checkIn: { id: docRef.id, ...checkInData },
+    ...(needsPromotion ? { needsPromotion: true, promotionChildId: memberId, promotionMessage: `${member.name} 已滿18歲，建議升級為正式會員（獨立手機/Email登入）` } : {}),
+  });
+  return true;
+}
+
 // 手機號碼現場入場（單次、兒童、學生）
 router.post('/phone', authenticate, requireManagerOrStation, async (req, res) => {
   try {
+    // 「今日課程學員」名單快速入場（見上方說明）；回 null＝條件不符，走原本完整流程
+    if (req.body.courseSessionId && req.body.entryType === 'course_access' && req.body.alreadyPaid !== true
+        && !req.body.childName && !req.body.parentMemberId && !req.body.rentShoes && !req.body.rentChalk && !req.body.deferPayment) {
+      try {
+        const handled = await courseListFastCheckin(req, res);
+        if (handled) return;
+      } catch (e) {
+        if (res.headersSent) return;
+        console.error('快速入場失敗，改走完整流程:', e.message);
+      }
+    }
     let { memberId, gymId, entryType, paymentMethod, childName, parentMemberId } = req.body;
     const wantPartnerVendor = req.body.partnerVendor === true;          // 特約廠商 −N（僅成人單次票；後端 computePaidEntryAmount 權威判斷是否成立）
     const wantPartnerGymMember = req.body.partnerGymMember === true;    // 友館隊員 ×rate（同上；與特約廠商互斥，友館優先）

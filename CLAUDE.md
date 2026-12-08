@@ -1744,3 +1744,8 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - ✅ **前端（`CheckinPage.jsx`）**：按入場立刻在本機把該學員標成「已入場／出席」（`markStudentCheckedInLocal`，同步改平面名單與場次分組名單），失敗才還原（重抓）並顯示 8 秒紅色橫幅；成功後名單與統計**背景同時重抓、不等待**，`loadCourseStudents(silent)` 不再閃「載入中」；按鈕在入場請求回來就恢復。帶 `courseSessionId` 讓後端走快速路徑；後端回報已標出席就不再另外呼叫補標。
 - 🧪 **驗證（假場館資料、真實資料庫，測後全清、殘留 0）**：本機到資料庫快速入場 190ms，同條件完整流程 362ms；出席正確記 present；同日重複入場回 400；場次非今天與退費凍結學員自動走完整流程（`fastPath` 空）；沒帶場次的舊呼叫行為不變；兩個 target 打包成功。**沒驗證**：線上實際按入場的耗時（預期後端約 0.4 秒、畫面反應即時，為估算）、員工端畫面實機、真實「分期逾期／墜測未過」學員被擋的畫面（走原本關卡程式沒改）。
 - 📌 **日後**：①量「某個請求慢在哪」可用**每次資料庫呼叫加固定延遲再相減＝先後排隊層數**（本次腳本：包住 `firebase-admin` 的 `DocumentReference`／`Query`／`AggregateQuery` 的 `get`，延遲 100ms 前後各跑一次，層數＝(差)/100；腳本放在 repo 外時要 `NODE_PATH=$PWD/node_modules`）②員工端按鈕若要「即時感」優先用樂觀更新＋背景重抓，後端再省先後層數③本機到 Firestore 的延遲比 Railway 大，本機毫秒數只能看相對差異。
+
+## 目前進度（2026-12-08 續）— 20261213 兒童賽莊子霆（B組）性別女改男（純資料，無程式異動）
+- ✅ 使用者：「B組 莊子霆 要改成男生」。報名 `competitionRegistrations/a41be873-9f3a-4bd7-a655-c31fa2f75e53`（20261213 紅石兒童抱石賽、B 組、`memberId` 為 `guest_…`＝免註冊報名、生日 2016-03-10，同名只有這一筆）`gender` `female`→`male`，加 `genderCorrectionNote`；改前先核對姓名與原值才寫入，備份 `~/Documents/Codex/2026-10-23/3-4-app-app-redrocktaiwan-com/work/backup-comp-reg-zhuang-gender.json`（非 repo 內）。
+- ✅ **同步計分系統**：呼叫 `competitionSyncService.syncCompAthlete(competition, registration)`（腳本用 `railway run --service redrock-api node` 帶 `COMP_FIREBASE_SA`，`NODE_PATH=$PWD/node_modules`）；讀回計分系統選手 `gender:'男'`、`catIdx:1`（B 組）、隊伍「台中」，bib／order／round 保留未動。同步只更新 RedRock 欄位（姓名、組別、性別、生日、電話、Email、隊伍、練習岩館），**計分系統手動改過的性別下次重新推送會被紅石報名資料覆蓋**，所以性別一律改紅石這邊再推送。
+- 📌 **日後「改報名者性別」**：改 `competitionRegistrations.gender`（值 `male`／`female`，計分系統對應 `toGenderZh`→男／女）→ 對該賽事（`compDocId` 已建立）呼叫 `syncCompAthlete` 推送；免註冊報名沒有會員資料，不需另改。**未通知報名者。**

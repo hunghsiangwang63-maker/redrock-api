@@ -1,5 +1,6 @@
 const { taiwanToday } = require('../utils/taiwanDate');
 const express = require('express');
+const { blockOtherGym } = require('../utils/gymScope');
 const router = express.Router();
 const dayjs = require('dayjs');
 const { v4: uuidv4 } = require('uuid');
@@ -550,6 +551,7 @@ router.post('/:id/confirm', authenticate, async (req, res) => {
     const doc = await ref.get();
     if (!doc.exists) return res.status(404).json({ error: 'NOT_FOUND', message: '查無此預約' });
     const booking = { id: doc.id, ...doc.data() };
+    if (blockOtherGym(req, res, booking.gymId)) return;  // 跨館檢查：只能確認自己館的預約收款
     const _gymCcDoc = await db.collection('gyms').doc(booking.gymId).get();
     const _gymCc = _gymCcDoc.exists ? _gymCcDoc.data().email : undefined; // 確認信副本給該館
     // 此端點也被「指定教練/改教練」按鈕重用（ExperienceBookingsPage 對已確認的預約改教練時

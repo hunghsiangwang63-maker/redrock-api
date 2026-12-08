@@ -6,6 +6,7 @@
  * PUT  /transfers/:id/reject  拒絕
  */
 const express = require('express');
+const { blockOtherGym } = require('../utils/gymScope');
 const router = express.Router();
 const multer = require('multer');
 const { authenticate, authenticateAny } = require('../middleware/auth');
@@ -164,6 +165,7 @@ router.put('/:id/confirm', authenticate, async (req, res) => {
     const doc = await ref.get();
     if (!doc.exists) return res.status(404).json({ error: 'NOT_FOUND', message: '查無此轉帳紀錄' });
     const t = doc.data();
+    if (blockOtherGym(req, res, t.gymId)) return;  // 跨館檢查：只能確認自己館的收款
     // 付款方式更正（2026-08-29）：確認收款當下可一併更正選錯的付款方式（會員選現金實刷 LinePay 等，
     // 8/16 陳以恩、8/27 洪家兄弟等真實案例先前都只能事後手動修資料）——同步寫進轉帳單＋訂單＋記帳。
     const PM_ALLOWED = ['cash', 'transfer', 'linepay', 'jkopay', 'taiwanpay'];
@@ -422,6 +424,7 @@ router.put('/:id/reject', authenticate, async (req, res) => {
     const doc = await ref.get();
     if (!doc.exists) return res.status(404).json({ error: 'NOT_FOUND', message: '查無此轉帳紀錄' });
     const t = doc.data();
+    if (blockOtherGym(req, res, t.gymId)) return;  // 跨館檢查
     const now = new Date();
     const reason = req.body.reason || '';
     await ref.update({

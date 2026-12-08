@@ -2,6 +2,7 @@
  * 比賽報名路由
  */
 const express = require('express');
+const { blockOtherGym } = require('../utils/gymScope');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const { v4: uuidv4 } = require('uuid');
@@ -905,6 +906,7 @@ router.post('/registrations/:regId/confirm-payment',
         return res.status(403).json({ error: 'MANAGER_REQUIRED', message: '轉帳收款確認限管理員' });
       }
       if (reg.paymentStatus === 'confirmed') return res.json({ success: true, message: '已確認收款' }); // 冪等：避免重複記帳/重複加減項
+      { const _cd = await db.collection(COLLECTIONS.COMPETITIONS || 'competitions').doc(reg.competitionId).get(); if (blockOtherGym(req, res, _cd.exists ? _cd.data().gymId : null)) return; }  // 跨館檢查：只能確認自己館賽事的收款
       await regRef.update({
           paymentStatus: 'confirmed',
           ...(req.body.staffNote != null && String(req.body.staffNote).trim() ? { staffNote: String(req.body.staffNote).trim() } : {}),
@@ -996,6 +998,7 @@ router.post('/registrations/:regId/reject-payment',
       const doc = await ref.get();
       if (!doc.exists) return res.status(404).json({ error: 'NOT_FOUND', message: '找不到報名' });
       const reg = doc.data();
+      { const _cd = await db.collection(COLLECTIONS.COMPETITIONS || 'competitions').doc(reg.competitionId).get(); if (blockOtherGym(req, res, _cd.exists ? _cd.data().gymId : null)) return; }  // 跨館檢查
       if (reg.paymentStatus === 'confirmed') return res.status(400).json({ error: 'ALREADY_CONFIRMED', message: '已確認收款，不可退回；如需處理請走退費' });
       const staffNote = String(req.body.staffNote || '').trim();
       await ref.update({

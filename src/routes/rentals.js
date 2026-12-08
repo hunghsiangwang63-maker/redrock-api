@@ -1,4 +1,5 @@
 const express = require('express');
+const { blockOtherGym } = require('../utils/gymScope');
 const router = express.Router();
 const { authenticate, authenticateAny, requireManagerOrStation, requireManager, auditLog, checkPermission } = require('../middleware/auth');
 const { checkMemberOwnership } = require('../utils/memberOwnership');
@@ -306,6 +307,7 @@ router.post('/:id/confirm', authenticate, checkPermission('rentals.manage'), asy
     const ref = db.collection('equipmentRentals').doc(req.params.id);
     const snap = await ref.get();
     const r = snap.exists ? snap.data() : {};
+    if (blockOtherGym(req, res, r.gymId)) return;  // 跨館檢查：只能確認自己館的租借
     // 管理員可編輯備註（選填；留空不動既有值）
     const noteUpdate = req.body.staffNote != null ? { staffNote: String(req.body.staffNote).trim() } : {};
     await ref.update({

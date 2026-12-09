@@ -45,8 +45,11 @@ const mapAthlete = (competition, registration) => {
     email: registration.email || '',
     // 隊伍：自訂欄位有填隊伍就用它；否則帶「平常練習岩館」——計分系統各畫面都在選手姓名旁顯示 team，
     // 現場可直接看到選手來自哪個岩館（另存 practiceGym 原值，供日後計分系統單獨使用）
-    team: cf.team || cf['隊伍'] || cf['隊伍名稱'] || registration.practiceGym || '',
+    // 榮譽參賽（不列入名次）：計分系統沒有對應欄位，先在隊伍欄尾端加「・榮譽參賽」（各畫面都在選手名旁顯示隊伍，
+    // 現場一眼可見，且重新推送不會被蓋掉），另存 honorary 旗標供日後計分系統排名／晉級跳過用。
+    team: (cf.team || cf['隊伍'] || cf['隊伍名稱'] || registration.practiceGym || '') + (registration.isHonorary ? (((cf.team || cf['隊伍'] || cf['隊伍名稱'] || registration.practiceGym) ? '・' : '') + '榮譽參賽') : ''),
     practiceGym: registration.practiceGym || '',
+    honorary: !!registration.isHonorary,
   };
 };
 
@@ -101,6 +104,7 @@ const syncCompAthlete = async (competition, registration) => {
         [`athletes.${key}.email`]: ath.email,
         [`athletes.${key}.team`]: ath.team,
         [`athletes.${key}.practiceGym`]: ath.practiceGym,
+        [`athletes.${key}.honorary`]: ath.honorary,
         [`athletes.${key}.origId`]: ath.origId,
       });
     } else {
@@ -138,6 +142,7 @@ const syncAllAthletes = async (competition, registrations) => {
       update[`athletes.${key}.email`] = ath.email;
       update[`athletes.${key}.team`] = ath.team;
       update[`athletes.${key}.practiceGym`] = ath.practiceGym;
+      update[`athletes.${key}.honorary`] = ath.honorary;
       update[`athletes.${key}.origId`] = ath.origId;
     } else {
       update[`athletes.${key}`] = ath;

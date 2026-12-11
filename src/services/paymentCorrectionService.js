@@ -314,14 +314,14 @@ async function getContext(kind, id) {
   }
   const invSnap = await db.collection('invoices').where('sourceType', '==', ctx.invoiceSourceType).where('refId', '==', id).where('status', '==', 'issued').get();
   const warnings = [];
-  if (!ctx.confirmed) warnings.push('這筆尚未確認收款，請先在待收款頁確認（可同時選付款方式與金額）');
+  if (!ctx.confirmed) warnings.push('這筆尚未確認收款：只能更正付款方式（不動帳務），實收金額請在確認收款時填寫');
   if (ctx.txSkipped) warnings.push('此報名含分期或多筆營收交易，營收交易不會被更動');
   if (!invSnap.empty) warnings.push(`已開立 ${invSnap.size} 張發票（付款方式會同步更正；金額不會，需要的話請另行作廢重開）`);
   if (ctx.method === 'cash' && ctx.adjSpecs.length && !adj.length) warnings.push('找不到對應的現金補入加減項（可能被刪除或寫在更後面的日期）');
   return {
     kind, id, kindLabel: KIND_LABEL[kind], gymId: ctx.gymId, memberName: ctx.memberName, itemName: ctx.itemName,
     confirmed: ctx.confirmed, method: ctx.method, methodLabel: PM_LABEL[ctx.method] || ctx.method || '',
-    amount: ctx.amount, amountEditable: ctx.amountEditable, amountNote: ctx.amountNote, payDate: ctx.payDate,
+    amount: ctx.amount, amountEditable: ctx.confirmed && ctx.amountEditable, amountNote: ctx.confirmed ? ctx.amountNote : '尚未確認收款，實收金額請在確認收款時填寫', payDate: ctx.payDate,
     transactions: ctx.txDocs.map(d => ({ id: d.id, method: d.data().paymentMethod, amount: Number(d.data().totalAmount) })),
     adjustments: adj, invoices: invSnap.size, warnings,
   };
@@ -333,7 +333,7 @@ async function applyCorrection(kind, id, { paymentMethod, amount, reason, staff,
   if (!KINDS.includes(kind)) throw err('INVALID_KIND', '不支援的收款類型');
   const db = getDb();
   const ctx = await LOADERS[kind](db, id);
-  if (!ctx.confirmed) throw err('NOT_CONFIRMED', '這筆尚未確認收款，請先在待收款頁確認');
+  const unconfirmed = !ctx.confirmed; // 待收款：只改付款方式，不動帳務
   const newMethod = paymentMethod && paymentMethod !== ctx.method ? paymentMethod : null;
   if (paymentMethod && !PAYMENT_METHODS.includes(paymentMethod)) throw err('INVALID_METHOD', '付款方式不正確');
   let newAmount = null;
@@ -341,6 +341,7 @@ async function applyCorrection(kind, id, { paymentMethod, amount, reason, staff,
     newAmount = Number(amount);
     if (isNaN(newAmount) || newAmount < 0) throw err('INVALID_AMOUNT', '實收金額需為 0 或正數');
     if (newAmount === Number(ctx.amount)) newAmount = null;
+    else if (unconfirmed) throw err('AMOUNT_NOT_EDITABLE', '尚未確認收款，實收金額請在確認收款時填寫');
     else if (!ctx.amountEditable) throw err('AMOUNT_NOT_EDITABLE', ctx.amountNote);
   }
   if (!newMethod && newAmount === null) throw err('NOTHING_TO_CORRECT', '付款方式與實收金額都沒有變動');
@@ -360,7 +361,7 @@ async function applyCorrection(kind, id, { paymentMethod, amount, reason, staff,
   const plan = { steps: [], warnings: [], settlements: [] };
 
   // ③④ 先決定帳務加減項怎麼動
-  for (const spec of ctx.adjSpecs) {
+  for (const spec of (unconfirmed ? [] : ctx.adjSpecs)) {
     const found = await findAdjustments(db, ctx, spec);
     const oldAmt = found.length ? Number(found[0].item.amount) : null;
     const wantAmt = spec.amount(effAmount);
@@ -407,8 +408,17 @@ async function applyCorrection(kind, id, { paymentMethod, amount, reason, staff,
       });
     }
   }
+  // 待收款：同步尚未確認的轉帳單付款方式
+  if (unconfirmed && newMethod) {
+    const pt = await db.collection('transferRecords').where('refId', '==', id).get();
+    const pend = pt.docs.filter(d => d.data().status !== 'confirmed' && d.data().status !== 'cancelled');
+    if (pend.length) {
+      plan.steps.push(`同步 ${pend.length} 張待確認轉帳單的付款方式`);
+      if (!dryRun) for (const t of pend) await t.ref.update({ paymentMethod: newMethod, correctionNote: noteBase, updatedAt: now });
+    }
+  }
   // 營收交易
-  if (ctx.txDocs.length) {
+  if (!unconfirmed && ctx.txDocs.length) {
     plan.steps.push(`更新 ${ctx.txDocs.length} 筆營收交易`);
     if (!dryRun) {
       for (const t of ctx.txDocs) {
@@ -422,7 +432,7 @@ async function applyCorrection(kind, id, { paymentMethod, amount, reason, staff,
   if (newAmount !== null && ctx.txDocs.length > 1) plan.warnings.push('有多筆營收交易，實收金額更正未調整營收交易');
   if (newAmount !== null && ctx.txSkipped) plan.warnings.push('營收交易未調整（分期或多筆）');
   // 發票付款方式
-  const invSnap = await db.collection('invoices').where('sourceType', '==', ctx.invoiceSourceType).where('refId', '==', id).where('status', '==', 'issued').get();
+  const invSnap = unconfirmed ? { empty: true, size: 0, docs: [] } : await db.collection('invoices').where('sourceType', '==', ctx.invoiceSourceType).where('refId', '==', id).where('status', '==', 'issued').get();
   if (!invSnap.empty) {
     if (newMethod) {
       plan.steps.push(`同步 ${invSnap.size} 張發票的付款方式`);

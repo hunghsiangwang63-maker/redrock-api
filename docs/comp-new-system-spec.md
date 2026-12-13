@@ -58,3 +58,19 @@ service cloud.firestore {
 **緊急備案**：①裁判手機沒電／故障：管理者用員工端「代輸入成績」②新系統整體故障：切回 `COMP_DB_MODE=legacy` ＋ DNS 改回舊站台（見切換檢查表）③資料庫異常：成績文件有每日備份與「賽中每 N 分鐘匯出」。
 **切換日檢查表**（P7）：①凍結舊系統（`ended` 或停用裁判登入）②最後一次遷移＋引擎比對（逐選手一致才繼續）③新站台加入網域並完成驗證記錄（Cloudflare TTL 已是 300 秒）④`COMP_DB_MODE=merged` ⑤用測試賽事走一輪（裁判輸入→觀眾看到→結賽）⑥通知裁判／管理者 ⑦保留舊系統 30 天唯讀。**回退**：反向執行 3、4，舊資料庫未被改動。
 **資格**：新系統沒有通過「完整測試賽事」（P6）前，所有正式賽事一律用舊系統。
+
+## 5. 新資料庫 `comp` 的備份規劃（2026-12-14，僅規劃，尚未建立任何東西）
+**現況（已查）**：主專案 `redrock-dev-a35c1` 只有 `(default)`（asia-east1）；它有一條每日備份排程（保留 30 天）；時間點還原（PITR）**未開**，只能回到前 1 小時內的版本。備份排程是「每個資料庫各自一條」，**新資料庫不會自動沿用**。
+**建立時一次做齊（P1）**
+1. 建立具名資料庫 `comp`：位置 **asia-east1**（與主庫同區，延遲一致）、Firestore Native、**刪除保護開啟**。
+2. 備份排程：**每日一份保留 30 天**（同主庫）＋**每週一份保留 90 天**（賽事紀錄要長留，每週日備份）。
+3. **開啟 PITR**（保留 7 天，可回到任一分鐘）：賽事日裁判輸入頻繁，誤改成績時可精準回復；費用依儲存量，資料量小，預期很低。
+4. 規則（`firestore.rules` 的 `databases/comp` 區段）獨立部署，**先在新庫部署規則再寫入任何資料**。
+5. 備份與還原**演練一次**再上線：從備份還原成另一個臨時資料庫（例如 `comp-restore-test`），讀回比對後刪除臨時庫。
+**指令草稿（建立時才執行，需你同意）**
+- 建庫：`firebase firestore:databases:create comp --location asia-east1 --delete-protection ENABLED --project redrock-dev-a35c1`
+- 排程：`gcloud firestore backups schedules create --database=comp --recurrence=daily --retention=30d` 與 `--recurrence=weekly --day-of-week=SU --retention=13w`（本機沒有 gcloud，改用 REST `backupSchedules` 或在主控台建；我已驗證金鑰可呼叫該 REST 的讀取，**寫入權限尚未驗證**）。
+- PITR：`firebase firestore:databases:update comp --point-in-time-recovery ENABLED`。
+**賽事日額外保護**：賽前一晚與賽後各手動匯出一次該賽事文件（備份 JSON 放受控資料夾，不含個資；新資料庫本來就不存電話／Email／生日）。
+**還原流程（寫進營運文件）**：發現成績被誤改 → 先停止該賽事 `scoringOpen` → 用 PITR 還原到錯誤發生前一分鐘成**新資料庫** → 比對差異 → 只把需要的欄位以後端 API 寫回正式庫（不整庫覆蓋，避免蓋掉別人當下的輸入）。
+**待你確認**：①每週備份保留 90 天是否足夠（賽事紀錄要留多久）②PITR 開啟的小額費用是否同意③`redrock-comp` 舊專案的備份狀態需你在主控台看（我的金鑰沒權限）。

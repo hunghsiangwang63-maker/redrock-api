@@ -1,0 +1,60 @@
+# 計分系統併入：新資料庫規則、後端介面、員工端架構、營運流程（草稿，2026-12-14）
+
+> 配合 `docs/comp-merge-plan.md`、`docs/comp-data-model.md`。**全部是規格草稿，尚未實作、尚未部署。**
+> ⚠️ Firestore 規則草稿**尚未用模擬器測試**（本機沒有 Java／模擬器，需先安裝或在 CI 跑）；上線前一定要有規則單元測試。
+
+## 1. 新資料庫規則草稿（具名資料庫 `comp`，位於主專案 `redrock-dev-a35c1`）
+原則：**公開只讀最小資料；所有管理寫入走後端 Admin SDK（繞過規則）；裁判只能寫「自己被指派那場」的成績。**
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/comp/documents {
+    function isJudgeOf(compId) { return request.auth != null && request.auth.token.role == 'judge' && request.auth.token.compId == compId; }
+    function open(compId) { let c = get(/databases/comp/documents/competitions/$(compId)).data; return c.status != 'ended' && c.scoringOpen == true; }
+
+    match /competitions/{compId} {
+      allow read: if true;           // 內容不含個資、不含任何帳號資料（欄位白名單由後端寫入時保證）
+      allow write: if false;         // 管理寫入只走後端
+      match /athletes/{id} { allow read: if true; allow write: if false; }
+      match /results/{round} {
+        allow read: if true;
+        // 裁判只能寫成績文件，且賽事進行中、計分開放
+        allow write: if isJudgeOf(compId) && open(compId);
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
+```
+**待評估**：①成績文件目前整份可寫（舊規則同樣）；要做到「只能寫自己被指派的路線」需把路線分文件或在規則內比對 token 的 `assignments`（token 內放 `{categoryId, round, fromRoute, toRoute}`），規則內檢查 `request.resource.data.diff(resource.data).affectedKeys()` 的鍵是否落在指派範圍——要實測成本與可行性，必要時改為「裁判寫入走後端 API」（每次輸入一次 HTTP，延遲可接受）。②觀眾端即時更新靠 `onSnapshot` 讀公開文件，讀取量需用 12/13 賽事實際用量估算（P0 待辦 10）。
+
+## 2. 後端介面規格（`redrock-api`）
+**資料庫切換**：`COMP_DB_MODE=legacy|merged`（預設 legacy）；`getCompDb()` 依模式回傳舊專案或新具名資料庫；`legacy` 時所有新端點回 503，舊流程完全不變。
+**裁判登入（取代 `/comp-auth/login`）**
+- `POST /comp-auth/judge-token`（`authenticateMember`；body `{competitionId}`）→ 驗證該會員在 `competitions/{id}.judges[]` 且賽事計分開放 → 簽發 Firebase **custom token**，claims：`{role:'judge', compId, memberId, assignments:[{categoryId,round,fromRoute,toRoute}]}`，效期 12 小時；回傳 `{token, assignments}`。裁判頁用 `signInWithCustomToken` 後直接寫成績。
+- 「裁判是否能登入」的來源只有 `judges[]`（指派＝授權）；員工在管理頁取消指派即時失效（下次換 token 失敗；已簽發的 token 在賽事 `status:'ended'` 時被規則擋）。
+**管理端（`authenticate` 員工；單場管理員＝`competitions.managers[]` 含該員工，或 super_admin／gym_manager）**，所有寫入 `auditLog('comp.*')`：
+| 端點 | 用途 |
+|---|---|
+| `GET /comp/:id` ／ `PUT /comp/:id` | 賽事基本設定、狀態、`scoringOpen`、`listed` |
+| `PUT /comp/:id/categories` | 組別／輪次／路線設定（伺服器驗證路線數、名額、模式；組別 id 不可變） |
+| `POST/PUT/DELETE /comp/:id/athletes[/:aid]`、`POST /comp/:id/athletes/import` | 選手管理與 Excel 匯入（匯入規則同舊版：以「姓名＋組別」比對、背號有填才覆蓋） |
+| `PUT /comp/:id/judges`、`PUT /comp/:id/managers` | 以會員／員工代號指派（取代密碼）；回傳找不到會員的名單 |
+| `POST /comp/:id/rounds/:cat/:round/finish`、`/advance` | 結束輪次、晉級（呼叫共用引擎計算，伺服器端算、不信任前端） |
+| `PUT /comp/:id/results/:round`（員工代輸入／更正） | 管理者更正成績，寫稽核（誰、何時、舊值） |
+| `POST /comp/:id/final-standings` | 以引擎算最終名次並回寫報名紀錄（取代現有 `pullFinalResults` 的資料來源） |
+| `POST /comp/:id/photos`、`/schedule-events`、`/sponsors` | 相簿、現場流程表、贊助商 |
+**共用引擎**：引擎是純函式（`redrock-web/src/comp/engine/`），觀眾頁、員工端預覽與後端（結賽、晉級、最終名次）**用同一份原始碼**（後端以 ESM 動態匯入或建置時複製；黃金測試同時在兩邊跑）。
+**報名同步**：`competitionSyncService` 改寫新資料庫；只推 `registrationId、name、gender、team、practiceGym、honorary、categoryId`；**永不推 birthday／phone／email**。
+
+## 3. 員工端頁面架構（併入現有「課程活動 → 比賽」）
+- **賽事清單**（現有）→ 每場多一個「計分」分頁，單場管理員只看被指派的賽事。
+- **計分管理頁籤**：①基本設定（名稱、日期、狀態、是否列出、計分開放）②組別與輪次（賽制、名額、性別保障、路線名稱與分數）③賽程表與現場流程表 ④選手（清單、背號、出場序、榮譽參賽、批次匯入、同步紅石報名）⑤裁判與管理員（以會員／員工搜尋指派、指派路線範圍、顯示路線數檢查——**範圍超過路線數即時紅字**，避免 12/13 八潔那類問題）⑥成績檢視與更正（逐路線表、更正有稽核）⑦結賽與晉級（呼叫引擎、預覽名單後再確認）⑧相簿與贊助商。
+- **觀眾與裁判頁**（`comp.redrocktaiwan.com`，獨立小網站）：外觀維持現狀，只換資料層；裁判頁用會員登入（同 App 帳號）。
+
+## 4. 營運文件（草稿）
+**賽事日 runbook**：賽前一天——確認裁判皆已指派且登入測試成功、路線數與指派範圍一致、備用手機充飽、列出緊急聯絡人；當天——報到→隔離→比賽，管理者在員工端「成績檢視」監看；結賽→引擎預覽名次→確認→回寫；賽後——清除測試資料、備份。
+**臨時裁判**：現場請對方用手機註冊紅石會員（約 2 分鐘），管理者在「裁判與管理員」頁搜尋電話指派，對方重新整理即可。
+**緊急備案**：①裁判手機沒電／故障：管理者用員工端「代輸入成績」②新系統整體故障：切回 `COMP_DB_MODE=legacy` ＋ DNS 改回舊站台（見切換檢查表）③資料庫異常：成績文件有每日備份與「賽中每 N 分鐘匯出」。
+**切換日檢查表**（P7）：①凍結舊系統（`ended` 或停用裁判登入）②最後一次遷移＋引擎比對（逐選手一致才繼續）③新站台加入網域並完成驗證記錄（Cloudflare TTL 已是 300 秒）④`COMP_DB_MODE=merged` ⑤用測試賽事走一輪（裁判輸入→觀眾看到→結賽）⑥通知裁判／管理者 ⑦保留舊系統 30 天唯讀。**回退**：反向執行 3、4，舊資料庫未被改動。
+**資格**：新系統沒有通過「完整測試賽事」（P6）前，所有正式賽事一律用舊系統。

@@ -100,3 +100,7 @@
 - 確認 Console 權限（A9）。
 
 **C. 12/19 之後**：清「2026 系統測試」與模擬賽的裁判雜湊／管理員 Email（見 memory `comp-pii-followup`）→ P1 基礎建設 → 依第 4 節階段推進。
+
+### 8.1 準備事項完成狀況（2026-12-14）
+1 合成測資 ✅（7 組，引擎 48 項全過）｜2 功能清單 ✅ `docs/comp-feature-inventory.md`｜3 遷移腳本 ✅（`redrock-web` 分支 `comp-engine`，`src/comp/migrate/`，25 項驗證；尚未對正式資料庫實際寫入）｜4 規則草稿 ✅（`docs/comp-new-system-spec.md`，**未測**，缺模擬器）｜5 介面規格 ✅ 同上｜6 員工端架構 ✅ 同上｜7 帳號盤點 ✅（見上）｜8 營運文件 ✅ 同上｜9 基礎設施 ⚠️ 已查：主專案目前只有 `(default)` 資料庫，Blaze 方案與備份涵蓋範圍**需在 Console 確認**；DNS 已確認｜10 用量基準 ⏳ 需 GCP 用量資料，未做。
+**分支**：`redrock-web` `comp-engine`（`a5e2925`，本機，未推送）。

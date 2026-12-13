@@ -1847,3 +1847,10 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - ✅ **何昕恩插班報名士林小蜘蛛人初級班 9-1月週日A班（使用者：「幫昕恩報名士林週日小蜘蛛人插班」，付款方式確認「現金」）**：用真實路由 `POST /courses/:id/enroll-all`（自建 express 掛 `courses` router，把 `authenticate`／`authenticateAny` 等替換成 stub 員工＝`staff-super`）、body `{memberId, gymId:'gym-shilin', paymentMethod:'cash'}`；8 堂（12/13～1/31）、4,400、主報名 `30dbc505…`（`paymentStatus:'pending'`、現金）、報名總表 `confirmed`、建立一筆現金待收款單（`transferRecords`）；場次人數各 +1（12/13 為 5/9，其餘 7/9）。**收款後櫃檯在待辦頁「確認收款」，系統自動寫當天結帳「現金補入」。** 未簽課程合約（代報名無電子簽名）、未通知。
 - 🐞 **疏失：用腳本代報名沒帶 `memberName`**，報名／總表／待收款單共 10 筆姓名都是空字串（`handleEnrollAll` 用 `req.body.memberName || req.member?.name`，staff 呼叫時 `req.member` 不存在），**「今日課程學員」名單那列姓名空白、人數有算但看不到人**，使用者發現「名單沒上去」。已用 `memberName:'何昕恩'` 補寫 10 筆，重查名單顯示正確。**日後用腳本呼叫 `enroll-all`（或任何報名端點）代報名，body 一定要帶 `memberName`（子會員報名對象本名）**；補完要用 `GET /checkin/today-course-students?gymId=` 檢查名單姓名。
 - 📌 **查「今日課程學員」名單用腳本重現**：自建 express 掛 `checkin` router，把 `middleware/auth` 的 `authenticate*`／`require*` 函式換成 stub（`requirePermission` 除外）後 `GET /checkin/today-course-students?gymId=...`，回應含 `students`（扁平）與 `sessions`（依場次）。
+
+## 目前進度（2026-12-13 晚）— 計分系統決賽出場序「同分時沒看嘗試次數」查證，賽後再修程式（無程式或資料異動）
+> 使用者問：「決賽出場序是資格賽名次反序，A 組第 8 名是林歆悅，為什麼決賽出場序第 1 個不是他？」
+- 🔍 **原因（讀 `redrock-comp/public/index.html` 的 `assignNextRoundOrder` 並用 20261213 紅石兒童抱石賽資料驗算）**：決賽出場序只依**資格賽總分**分組（`d.score` 相同才算同組），組內 spider／rumble 用「**背號大的先出場**」（IFSC 前一輪則用前一輪出場序），**完全不看嘗試次數**；但資格賽**名次**同分時是用嘗試次數（少者排前；`sameAsLast` 對 spider／rumble 要求分數與嘗試次數都相同才並列）。所以同分、不同嘗試次數的人，名次與出場序可能不一致。
+- 📊 **案例（A 組資格賽，嘗試次數為我自行加總各路線最佳成績的出現次序，名次與使用者所述一致）**：張楷晞（805，260 分、13 次，第 7 名）與林歆悅（802，260 分、14 次，第 8 名）總分相同，依背號大者先出場 → 決賽出場序張楷晞 **1**、林歆悅 **2**（依「名次反序」林歆悅應為 1）；其餘 A 組前 8 名出場序皆與名次反序一致（陳俐萱 8、林語芯 7、林映杉 6、劉宸佑 5、金瑞琦 4、周詠弈 3）。晉級決賽 8 人，Q 晉級名額 8。
+- ✅ **決定（使用者：「賽後修改」）**：**程式賽後再修，比賽進行中不動計分系統**；這場兩人的出場序**沒有對調**（需要時可在計分系統編輯視窗改「出場序（IFSC）」：張楷晞 2、林歆悅 1，或請我只動這 2 筆 `athletes.<id>.order`）。已存 memory `comp-final-order-tiebreak`。
+- 📌 **賽後待辦**：①`assignNextRoundOrder` 同分組內改用「嘗試次數多者先出場」，再比背號（與資格賽名次同分規則一致）②**B 組以及其他組別／賽事同分情形也要檢查**③計分系統是獨立專案（`firebase deploy --only hosting --project redrock-comp`），**動之前先比對本機與線上版是否一致**（11/16 曾發生本機落後線上）。

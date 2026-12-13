@@ -1,55 +1,66 @@
-# 計分系統（redrock-comp）併入會員系統——規劃（2026-12-13 草案，尚未執行）
+# 計分系統（redrock-comp）整個併入會員系統——規劃 v2（2026-12-13，做法 B；尚未執行）
 
-> 目標：計分系統與會員／員工系統一併管理；**對外網址 `comp.redrocktaiwan.com` 不變**；**模擬賽（2026-12-19）之後才執行**。
-> 此檔只是規劃，未動任何程式與資料。與 2026-07-28 的決議（「只合併工作區、不合併 Firebase 專案」）不同，需使用者確認改變方向（見最後「待決定」）。
+> 使用者決定（2026-12-13）：**做法 B**＝計分系統改寫成會員系統的一部分（管理畫面進員工端、裁判／觀眾頁改為新版），**對外網址 `comp.redrocktaiwan.com` 不變**；**日後裁判直接用會員帳號指定**（不再有裁判專用密碼）；**模擬賽（2026-12-19）之後才執行**，現在只做規劃。
+> 這推翻 2026-07-28「不合併 Firebase 專案」的決議；v1（只搬資料位置、畫面不動）已被本版取代。**此檔只是規劃，沒有動任何程式與資料。**
 
-## 1. 現況盤點（2026-12-13 實查）
-| 項目 | 現況 |
-|---|---|
-| 前端 | 單一靜態檔 `redrock-comp/public/index.html`（約 5,035 行、無 build），Firebase JS SDK 10.12 走 CDN；**瀏覽器直接用 Firestore client SDK**（`onSnapshot` 即時訂閱 8 處，觀眾也直接連資料庫） |
-| 專案／託管 | 獨立 Firebase 專案 `redrock-comp`（**Spark 免費方案，未開計費**），Hosting 站台掛自訂網域 `comp.redrocktaiwan.com`（CNAME） |
-| 資料 | `competitions` 5 場（約 370 KB，含子文件 `data/scores`）、`sponsors` 15 筆、`config` 1 筆（舊總管理密碼雜湊，已鎖死不使用） |
-| 權限 | Firestore 規則：讀取公開；寫入看 Firebase Auth custom claims（`super_admin`／`sub_admin＋compIds`／`judge＋compId`），並有「賽事已結束 `ended`」鎖定與相簿例外；claims 由紅石後端 `/comp-auth/login`（員工端 SSO）核發 |
-| 後端對接 | `config/compFirebase.js`（第二個 Admin app，需 `COMP_FIREBASE_SA`）、`competitionSyncService.js`（報名→計分系統選手同步）、`compAuthService.js`（核發 custom token）、`compBackupService.js`（**每日把資料鏡射進主專案**，因為 Spark 不能排程備份）、`routes/competitions.js`（贊助商用 Admin SDK 寫入）、`competitionInsuranceRosterService.js` |
-| 部署 | `firebase deploy --only hosting --project redrock-comp`；GitHub `redrock-comp-livescore`；**本機曾落後線上（7/28），改前務必比對** |
+## 1. 現況（2026-12-13 實查）
+- **前端**：`redrock-comp/public/index.html` 單一檔 5,035 行、無 build、約 117 個全域函式；三種計分模式（IFSC、大亂鬥 Rumble、小蜘蛛人 Spider）；網頁**直接用 Firebase client SDK 連 Firestore**（`onSnapshot` 8 處，觀眾也直連）；對外網址只有首頁、**沒有 deep link**（都是頁面內狀態，另有 `?ssoToken=` 由員工端跳轉帶入）。
+- **專案**：獨立 Firebase 專案 `redrock-comp`（Spark、未開計費，所以才有 `compBackupService` 每日鏡射進主專案當備份）。資料：`competitions` 5 場（約 370 KB，含 `data/scores`）、`sponsors` 15、`config` 1（舊密碼雜湊，停用）。
+- **權限**：Firestore 規則「讀取公開、寫入看 custom claims」（`super_admin`／`sub_admin＋compIds`／`judge＋compId`，已結束鎖定、相簿例外）；claims 由後端 `/comp-auth/login`（密碼）與 `/comp-auth/sso`（員工端）核發。**裁判身分＝賽事文件裡的 `judgeAccounts`（以「組別_輪次_位置」為 key，存姓名、Email、密碼雜湊、負責路線範圍）＋`judgeRoster` 名單；密碼各位置獨立，是反覆出問題的來源。**
+- **後端對接**：`competitionSyncService`（報名→選手推送）、`compAuthService`、`compFirebase`（第二個 Admin app，`COMP_FIREBASE_SA`）、`compBackupService`、`routes/competitions.js`（贊助商）、`competitionInsuranceRosterService`。
 
-## 2. 為什麼 7/28 選擇不合併、現在怎麼處理
-舊理由：①現場比分給觀眾看（公開讀取）、存取模式與會員資料不同。②主專案 Firestore 規則是**全鎖（deny-all）**，所有存取走後端 Admin SDK；把「公開讀取」放進同一個資料庫，規則寫錯會連累會員資料。
-**解法（建議）＝同一個 Firebase 專案、另開一個「具名 Firestore 資料庫」（database id 例如 `comp`）**：規則檔、資料、索引與預設資料庫（會員資料）完全分開；`getFirestore(app,'comp')`（網頁）與 Admin SDK 的 `getFirestore(app,'comp')` 即可存取；預設資料庫的 deny-all 規則不動。Firebase CLI 15.20.0 支援多資料庫（`firebase.json` 的 `firestore` 可為陣列、各自指定 `database` 與 `rules`）。這樣「管理」上同一專案（同一組金鑰、帳單、備份、IAM），「風險」上仍隔離。
+## 2. 目標架構
+**資料**：主專案新增具名 Firestore 資料庫 `comp`（與預設資料庫的會員資料隔離，規則分開）。文件 id 沿用，紅石賽事上的 `compDocId` 不用重新對應。
+**三個對象各自的畫面與寫入路徑：**
+| 對象 | 畫面位置 | 登入 | 寫入方式 |
+|---|---|---|---|
+| **觀眾** | `comp.redrocktaiwan.com`（新版小型 React 站，**網址不變**） | 免登入 | 只讀；直連 `comp` 資料庫即時訂閱（公開讀取規則） |
+| **裁判** | 同站 `/judge`（手機優先） | **會員帳號登入**（現有會員登入頁） | 成績輸入**直連 Firestore**（需要即時、低延遲；後端慢實例時段不能擋住比賽）；用後端核發的 custom token，claims 只有 `role:'judge'`、`compId`、`memberId` |
+| **管理者** | **員工端新頁面**（賽事管理分頁擴充） | 員工帳號（既有權限／稽核） | **走後端 API**（Admin SDK）：設定、選手、裁判指派、成績更正、結賽、贊助商、相簿；每筆寫 `auditLog`。**不再有 `super_admin`／`sub_admin` 的 Firestore claims 與密碼** |
 
-## 3. 目標架構
-- **資料**：主專案（`redrock-dev-a35c1`）新增具名資料庫 `comp`；沿用同樣的集合結構與文件 id（`competitions`、`sponsors`），紅石賽事上存的 `compDocId` **不需重新對應**。
-- **規則**：新增 `firestore.comp.rules`（內容＝現行 redrock-comp 規則原樣搬）。
-- **登入／權限**：custom token 改由主專案既有 Admin app 核發（`admin.auth().createCustomToken`），**不再需要第二個 Admin app 與 `COMP_FIREBASE_SA`**；網頁端 Firebase 設定改用主專案；主專案要啟用 **Anonymous 登入**並把 `comp.redrocktaiwan.com` 加入授權網域。
-- **託管**：主專案 Hosting 新增第三個站台（例如 `redrock-comp`），靜態檔放進 `redrock-web` repo 的 `comp/` 目錄（或 `redrock-web/public-comp/`），用 hosting target 部署；自訂網域 `comp.redrocktaiwan.com` 改指向新站台。**網址不變**。
-- **後端**：`getCompDb()` 改回傳「主專案的 `comp` 資料庫」；`competitionSyncService`／`compAuthService`／贊助商路由邏輯不變；**`compBackupService` 可停用**（主專案已有每日自動備份、30 天保留，直接涵蓋 `comp` 資料庫需確認備份排程是否也加上該資料庫——見風險）。
-- **好處**：一套金鑰與部署流程；不再有第二個 service account；原本因 Spark 無法備份而做的鏡射可以拿掉；員工端 SSO 少一次跨專案；之後要把計分管理畫面做進員工端也比較順。
-- **範圍外（刻意不做）**：把 5,000 行的計分前端改寫成 React 並嵌進員工端。建議之後另案評估，避免與搬遷同時做。
+**規則簡化為**：`competitions`／`data`／`sponsors` 全部公開讀；寫入只允許「裁判 claims＋該場未結束＋寫的是成績子文件」，其餘一律拒絕（管理寫入全由後端）。結賽鎖定、相簿例外改在後端 API 判斷。
 
-## 4. 執行階段（模擬賽 12/19 之後，預計 12/21 起）
-0. **前置（可現在做、不影響線上）**：①先處理已知的小修（決賽出場序同分、榮譽參賽不計名次、裁判密碼欄位）並維持在舊位置驗證；②盤點日程——確認 2027/1 月內有沒有比賽，避開比賽前後一週；③確認主專案已是 Blaze 且有權限建立資料庫。
-1. **建置（不切換）**：主專案建 `comp` 資料庫＋部署規則；主專案啟用 Anonymous 登入；新增 Hosting 站台（先用預設網址 `*.web.app` 測試，不綁網域）。
-2. **後端雙模式**：加環境變數 `COMP_DB_MODE=legacy|merged`（預設 legacy＝現狀）；`getCompDb`／custom token 依模式選擇。先部署（行為不變），可用開關即時切換與回退。
-3. **資料複製（可重複執行）**：寫腳本把舊 `redrock-comp` 的 `competitions`（含 `data/*`）、`sponsors` 完整複製到 `comp` 資料庫，逐筆比對（筆數、位元組、欄位雜湊）；賽事進行中不執行最終同步。
-4. **測試**：用新站台預設網址＋一場「測試賽事」模擬完整流程——員工端 SSO 進入、總管理員／單場管理員／裁判登入、成績輸入、觀眾即時畫面、紅石報名同步（`syncCompAthlete`）、結賽鎖定（`ended`）、相簿例外、贊助商上傳、重新推送；另用多支手機同時開啟觀看（讀取壓力）。
-5. **切換日（選非比賽日、低流量時段）**：①舊站台設唯讀公告（或確認無人使用）②最後一次完整資料複製與比對③後端 `COMP_DB_MODE=merged`④把 `comp.redrocktaiwan.com` 從舊專案移除、加到新站台（Firebase 同一網域**不能同時掛兩個專案**，DNS 驗證與憑證簽發需要數分鐘到數小時；先在 DNS 把 TTL 調低、備妥驗證記錄）⑤驗證：網址、HTTPS、員工端 SSO、讀寫、即時更新。
-6. **回退方案**：切換日一小時內發現問題→後端切回 `legacy`、網域改回舊專案（舊站台保留不刪）；舊專案資料保持原狀不動。
-7. **觀察期（建議 2 週）**：舊專案與 `COMP_FIREBASE_SA` 保留；之後依序停用鏡射備份、移除舊專案的對外網域、封存舊專案（刪除前再匯出一份）。
+**裁判改用會員帳號的做法：**
+1. 賽事文件新增 `judges: [{ memberId, name, assignments:[{catIdx, round, fromProb, toProb}] }]`，取代 `judgeAccounts`／`judgeRoster` 與所有密碼。
+2. 員工端「裁判指派」：依姓名／手機搜尋會員 → 勾選負責的組別、輪次、路線範圍（可複製上一場）；沒有會員帳號的裁判，先請對方註冊會員（或員工代為引導）。
+3. 裁判在 `comp.redrocktaiwan.com/judge` 用**會員帳號登入**（呼叫既有會員登入 API 取得會員憑證）→ 後端 `POST /comp-auth/judge-token`：驗證會員憑證＋此人在該賽事 `judges` 名單內＋賽事未結束 → 核發 Firebase custom token → 頁面只列出「我被指派的賽事／路線」。
+4. 路線範圍的限制：先以畫面限制＋後端核發的 claims 帶入，確認 claims 大小與規則可行再決定是否在規則層強制（規則層限制只寫自己範圍的欄位較難，列為風險）。
+5. 會員被停權或離職：移出 `judges` 名單即可，不必改密碼。
+
+**員工端要新增的頁面（取代計分網頁的管理功能）：** 賽事設定（組別、輪次、路線數、晉級名額、性別名額、檔位）、**選手名單（直接讀 `competitionRegistrations`，免推送；背號、出場序、榮譽參賽在這裡改）**、裁判指派、成績總覽與更正、排名／決賽出場序／結賽、贊助商與相簿、投影／列印用輸出。原本 `competitionSyncService` 的「同步」改成「從報名帶入」（同一份 `mapAthlete` 邏輯）。
+
+## 3. 共用計分引擎（最重要、風險最高）
+- 把現有 index.html 裡的計分邏輯抽成**純函式模組**（`redrock-web/src/comp/engine/`）：IFSC 算分與排名（含同分回溯前場次名次的新規則）、Spider／Rumble 算分、`getSortedAthletes`、`computeCategoryStandings`／`computeFinalStandings`、晉級與性別名額、決賽出場序（含賽後待修的同分規則）、榮譽參賽不計名次。
+- **觀眾頁、裁判頁、員工端都用同一份**，避免三邊算法不一致。
+- **黃金測試（Golden test）**：以線上 5 場賽事的真實資料（賽事文件＋成績）當固定測資，對「舊 index.html 的函式」與「新引擎」逐選手比對名次、分數、晉級名單、出場序，**完全一致才允許上線**（我已做過同款離線驗算：把 index.html 函式載入沙箱＋讀真實資料）。已知規則變更（同分回溯、榮譽參賽、出場序）以「舊版快照＋預期差異清單」另列。
+
+## 4. 階段（模擬賽 12/19 後；每階段可獨立驗收，舊系統在整個過程中**持續可用**）
+- **P0 前置（可現在做）**：①在舊系統修完賽後小項（決賽出場序同分、榮譽參賽不計名次、裁判密碼畫面）並部署驗證②把 5 場賽事資料與舊函式輸出存成黃金測資③確認 2027/1 起的賽程，避開比賽前後一週④確認主專案可建具名資料庫、備份是否涵蓋新資料庫。
+- **P1 基礎建設**：建 `comp` 資料庫＋新規則；主專案啟用 Anonymous 登入；新增 Hosting 站台＋`redrock-web` 新增第三個 build target（`comp`）骨架；後端加 `COMP_DB_MODE=legacy|merged` 開關（預設 legacy）。
+- **P2 引擎**：抽出計分引擎＋黃金測試通過。
+- **P3 觀眾頁**：即時比分、組別排名、決賽名單、投影模式（只讀、最單純），先掛測試網址。
+- **P4 裁判頁＋會員身分**：`judge-token`、賽事／路線選擇、成績輸入（三種模式）、修改上一筆、離線／斷線提示；用測試賽事與真人手機測。
+- **P5 員工端管理頁**：依序做 選手名單與背號 → 裁判指派 → 賽事設定 → 成績更正與結賽 → 贊助商／相簿。
+- **P6 資料複製與並行驗證**：複製既有 5 場到新資料庫；辦一場**完整測試賽（模擬賽等級）**，裁判、觀眾、管理者全走新系統，與舊系統同步輸入比對。
+- **P7 切換**：選非比賽日離峰；`COMP_DB_MODE=merged`；網域從舊專案移到新站台（同網域不能同時掛兩個專案，會有數分鐘～數小時空窗，先調低 DNS TTL）；舊站台與舊專案保留可回退。
+- **P8 收尾（觀察 2 週後）**：停用 `/comp-auth/login` 密碼流程、`compBackupService`、`competitionSyncService` 舊推送、`COMP_FIREBASE_SA`；舊專案匯出一份後封存。
+- **進度原則**：**P7 之前，任何比賽一律用舊系統**；新系統必須先通過一場完整測試賽，才能用在正式比賽。工時無法精準估計（引擎重寫與三種模式驗證占大宗），建議以「階段驗收」而非預定日期管理；保守預期是數週到一兩個月、跨多場 session。
 
 ## 5. 風險與對策
 | 風險 | 對策 |
 |---|---|
-| 網域切換期間計分頁短暫打不開 | 選非比賽日與離峰；先調低 DNS TTL；舊站台保留可回退；切換前通知現場人員 |
-| 規則搬運錯誤造成觀眾無法讀／裁判無法寫 | 規則原樣搬、用測試賽事驗證三種角色與「已結束」鎖定；切換前用模擬賽後的真實資料再跑一遍 |
-| 主專案備份排程不一定涵蓋新的具名資料庫 | 切換前確認並替 `comp` 資料庫另外設排程備份；備份生效前**保留 `compBackupService` 鏡射** |
-| 觀眾即時訂閱讓主專案讀取量變多（帳單／配額） | 先量模擬賽的讀取量；資料量很小（約 370 KB）、訂閱的是少數文件；必要時限制觀眾端更新頻率 |
-| 本機與線上版本分歧（7/28 曾發生） | 搬進 `redrock-web` 前先用 `cmp` 比對線上檔；之後只從 repo 部署 |
-| 搬遷與功能修改混在一起難追錯 | 先修小問題、再搬遷；搬遷當天不改任何計分邏輯 |
-| 舊裝置快取舊版頁面 | 本站 `Cache-Control: no-cache`；切換後請現場重新整理；舊網域若有人用 `redrock-comp.web.app` 仍連舊庫——舊站台切換後改為導向新網址 |
+| 排名／晉級算法重寫出錯，影響正式比賽 | 黃金測試＋並行驗證＋新系統通過完整測試賽才上線；切換後第一場正式賽舊系統保留待命 |
+| 裁判手機現場的穩定性（網路、登入、輸入速度） | 裁判成績維持**直連 Firestore**；測試賽用真實裁判與手機；保留「臨時裁判帳號」緊急備案（需評估，見待決定） |
+| 沒有會員帳號的裁判（外聘、臨時） | 先註冊會員；現場備案＝員工代為在管理頁輸入成績 |
+| 路線範圍限制在規則層難以強制 | 先畫面＋後端 claims 限制；必要時成績寫入也改走後端 API（低頻手動更正）；上線前評估 |
+| 網域切換空窗 | 非比賽日離峰、調低 TTL、舊站台保留回退 |
+| 主專案備份不一定涵蓋具名資料庫 | 切換前確認並設定；未確認前保留鏡射備份 |
+| 觀眾即時訂閱增加主專案讀取量 | 資料很小；用測試賽量讀取；必要時限制更新頻率 |
+| 搬遷與規則調整同時進行難追錯 | 先在舊位置修完小項（P0）；搬遷期間凍結計分規則改動 |
+| 版本分歧（7/28 曾發生本機落後線上） | 之後只從 `redrock-web` repo 部署；舊檔先 `cmp` 比對線上版再動 |
 
-## 6. 需要使用者決定
-1. **範圍**：採「同專案具名資料庫＋站台搬進 redrock-web repo」（建議），或要連計分前端一起改寫進員工端（另案、工程大）。
-2. **時程**：12/19 模擬賽之後最早何時可以切換？2027/1 有沒有比賽要避開？
-3. **可接受的網域切換空窗**（預期數分鐘到數小時，建議選非比賽日）。
-4. 舊專案保留多久（建議 2 週觀察期後停用、再留一份匯出備份）。
-5. 這個方向與 2026-07-28 決議不同，請確認推翻原決議。
+## 6. 待使用者決定
+1. **裁判緊急備案**：現場臨時找來沒有會員帳號的裁判時，要用「員工代輸入成績」，還是保留一種「單場臨時登入碼」？
+2. **單場管理員**：目前有些員工（如黎晉瑋）只管特定賽事。新版要改成「賽事上指定員工名單」，還是依員工角色統一？
+3. **時程**：P0 小修與黃金測資何時做；P6 測試賽安排在何時；2027/1 起賽程。
+4. 舊專案保留時間（建議觀察 2 週後匯出封存）。

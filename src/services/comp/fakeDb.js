@@ -1,0 +1,24 @@
+// 測試用記憶體資料庫：支援 collection/doc/get/update（含欄位路徑）/set、runTransaction。僅供單元測試。
+const clone = (o) => JSON.parse(JSON.stringify(o));
+function setPath(obj, path, val) { const ks = path.split('.'); let o = obj; ks.slice(0, -1).forEach((k) => { o = (o[k] ||= {}); }); o[ks[ks.length - 1]] = val; }
+function makeDb(seed = {}) {
+  const store = new Map(Object.entries(clone(seed)));
+  const ref = (path) => ({
+    path, id: path.split('/').pop(),
+    collection: (n) => colRef(path + '/' + n),
+    get: async () => ({ exists: store.has(path), id: path.split('/').pop(), data: () => clone(store.get(path)) }),
+    update: async (u) => applyUpdate(path, u), set: async (d) => { store.set(path, clone(d)); },
+  });
+  const colRef = (path) => ({ path, doc: (id) => ref(path + '/' + id), get: async () => ({ docs: [...store.keys()].filter((k) => k.startsWith(path + '/') && !k.slice(path.length + 1).includes('/')).map((k) => ({ id: k.split('/').pop(), data: () => clone(store.get(k)) })) }) });
+  function applyUpdate(path, u) { const d = store.get(path); if (!d) throw new Error('NOT_FOUND ' + path); for (const [k, v] of Object.entries(u)) setPath(d, k, v); }
+  const db = {
+    collection: (n) => colRef(n), store,
+    async runTransaction(fn) {
+      const writes = [];
+      const tx = { get: (r) => r.get(), update: (r, u) => writes.push([r.path, u]) };
+      const out = await fn(tx); writes.forEach(([p, u]) => applyUpdate(p, u)); return out;
+    },
+  };
+  return db;
+}
+module.exports = { makeDb };

@@ -1814,3 +1814,9 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - ✅ **做法（同 11/12 殷愛媛，備份在當次 job tmp `backup-leave-1209.json`）**：12/9 已過，`requestLeave` 會因課程已開始擋下，所以直接把該堂報名改 `status:'leave'`（`leaveReason:'管理員補登請假（12/9，事後登記）'`、`leaveRecordedBy`）、場次 `enrolledCount` −1，再呼叫 `courseService.reconcileMakeupEntitlement(db, memberId, courseId, null, enrollment)` 重算補課券（帶報名才會連到該次請假）。改前先檢查會員／日期／狀態／非補課非試上。**結果**：陳羿齊請假 0→1、券 0→1；伍雪靜請假 0→1、券 0→1；林莘沺請假 2→3、券 2→3（本次新增 1 張，`available`）。未通知學員、家長、教練。
 - ⚠️ **待確認**：林莘沺是第 3 次請假仍有發券；若該班請假上限小於 3，應確認是否合理（`reconcile` 依 `min(上限, 請假次數)×每次張數` 計算，仍發出表示額度夠，沒另外查該班 `maxLeaves`）。
 - 📌 **日後「補登已過的請假」**：同 11/12 做法；若該堂已有 `absent` 出席紀錄，要先刪除（避免請假與缺席並存）。
+
+## 目前進度（2026-12-13）— Firebase Hosting 費用查證：版本數與儲存量（唯讀，無異動）
+> 使用者問「12/11 的 Firebase Hosting 費用是什麼？」→「查 Hosting 版本數與總儲存量」。**我看不到 GCP 帳單**，使用者尚未貼出帳單上的 SKU 與金額，12/11 那筆費用的真正項目**未確認**。
+- 📊 **用 Firebase Hosting 管理 API 查（`GET https://firebasehosting.googleapis.com/v1beta1/sites/<site>/versions`，用 `google-auth-library` 帶 Admin SDK 金鑰即可列出，唯讀）**：會員端 `redrock-member` 1,694 個版本（另 2 個 ABANDONED）、`versionBytes` 加總約 **1.6 GB**；員工端 `redrock-staff` 1,774 個、約 **1.9 GB**；預設站 `redrock-dev-a35c1` 23 個、約 3 MB；合計約 3.5 GB。**這是各版本大小直接相加，沒扣重複檔案（Hosting 相同內容只存一份），實際儲存更小**；免費額度 10 GB/月，**儲存沒超過**。版本從 2026-06-15 開始累積，約每天部署 9 次；最新版本 12/11 20:11（台灣）。
+- 🔍 **推測（未證實）**：12/11 當天我部署 3 次、兩站各約 8 MB，增量很小，費用不太可能來自儲存；較可能是**流量**（超過每月 10 GB 免費流量，每 GB 約 0.15 美元；會員端有感恩節／聖誕／端午等季節圖片）或帳單跨日統計。要確認需看「帳單 → 報表」篩 Firebase Hosting 的 SKU（儲存或流量）。
+- 📌 **日後**：舊版本不會自動刪除；若要清，保留最近一段時間、刪更舊的（Firebase Console Hosting 頁或管理 API `DELETE …/versions/<id>`），**目前沒動任何版本**，依現用量不急。查 Hosting 版本的腳本需 `NODE_PATH=$PWD/node_modules GOOGLE_APPLICATION_CREDENTIALS=…`，金鑰用 `~/Documents/RedRock/憑證/` 的 dev-a35c1 那把。

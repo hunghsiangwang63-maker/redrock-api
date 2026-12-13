@@ -763,6 +763,29 @@ const sendInquiryReplyNotice = async (to, { memberName, subject, reply }) => {
   });
 };
 
+// ── 問題諮詢：會員提問／再次提問時提醒管理者（固定收件信箱，環境變數 INQUIRY_ALERT_EMAILS 可覆寫，逗號分隔）─────────
+const INQUIRY_ALERT_DEFAULT = 'wanghh63@hotmail.com';
+const sendInquiryAdminAlert = async ({ memberName, memberPhone, gymId, subject, content, isFollowup }) => {
+  const to = (process.env.INQUIRY_ALERT_EMAILS || INQUIRY_ALERT_DEFAULT).split(',').map(x => x.trim()).filter(Boolean);
+  if (!to.length) return null;
+  const gymLabel = REG_GYM_LABEL[gymId] || gymId || '';
+  return sendEmail({
+    to,
+    subject: `【紅石攀岩】會員${isFollowup ? '再次' : ''}提問：${subject}`,
+    html: `
+      <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px">
+        <h2 style="color:#8B1A1A">會員${isFollowup ? '再次' : ''}提問</h2>
+        <p>${esc(memberName)}${memberPhone ? `（${esc(memberPhone)}）` : ''}${gymLabel ? `　相關場館：${esc(gymLabel)}` : ''}</p>
+        <p>標題：<strong>${esc(subject)}</strong></p>
+        <div style="background:#FBF5F5;border-radius:8px;padding:16px;margin:16px 0;line-height:1.8;white-space:pre-wrap">${esc(content)}</div>
+        <p>請至員工端「待辦事項」回覆：</p>
+        <p><a href="https://staff.redrocktaiwan.com" style="display:inline-block;background:#8B1A1A;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none">前往員工端</a></p>
+        <p style="color:#999;font-size:12px">此為系統自動發送的提醒信，請勿直接回覆。</p>
+      </div>
+    `,
+  });
+};
+
 // ── 休館停課：單堂停課後通知學員（正取學員＝已發補課券；補課學員＝補課券已還原）─────────
 const sendCourseClosureNotice = async ({ email, memberName, gymId, courseName, date, startTime, endTime, voucher, expiresAt }) => {
   const gymLabel = REG_GYM_LABEL[gymId] || '';
@@ -885,6 +908,7 @@ module.exports = {
   sendCourseClosureNotice, // HTML 跳脫（供各路由組信件時共用）
   sendEmail,
   sendInquiryReplyNotice,
+  sendInquiryAdminAlert,
   sendEmailVerification,
   sendCourseNotification,
   sendInstallmentReminder,

@@ -20,7 +20,7 @@ const { authenticate, authenticateMember } = require('../middleware/auth');
 const { getDb } = require('../config/firebase');
 const { v4: uuidv4 } = require('uuid');
 const { notifyGymManagers } = require('../services/notificationService');
-const { sendInquiryReplyNotice } = require('../services/emailService');
+const { sendInquiryReplyNotice, sendInquiryAdminAlert } = require('../services/emailService');
 
 const GYM_IDS = ['gym-hsinchu', 'gym-shilin'];
 
@@ -124,6 +124,8 @@ router.post('/', authenticateMember,
       await db.collection('memberInquiries').doc(id).set(inquiry);
       notifyInquiryManagers({ gymId: inquiry.gymId, inquiryId: id, memberName: inquiry.memberName, subject: inquiry.subject })
         .catch(e => console.error('[會員提問通知]', e.message));
+      sendInquiryAdminAlert({ memberName: inquiry.memberName, memberPhone: inquiry.memberPhone, gymId: inquiry.gymId, subject: inquiry.subject, content: inquiry.content, isFollowup: false })
+        .catch(e => console.error('[會員提問提醒信]', e.message));
       res.status(201).json({ success: true, inquiry });
     } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
   }
@@ -150,6 +152,8 @@ router.post('/:id/followup', authenticateMember,
       await ref.update({ messages, status: 'pending', unread: false, updatedAt: now });
       notifyInquiryManagers({ gymId: d.gymId, inquiryId: doc.id, memberName: d.memberName, subject: `（再次提問）${d.subject}` })
         .catch(e => console.error('[會員提問通知]', e.message));
+      sendInquiryAdminAlert({ memberName: d.memberName, memberPhone: d.memberPhone, gymId: d.gymId, subject: d.subject, content: req.body.content.trim(), isFollowup: true })
+        .catch(e => console.error('[會員提問提醒信]', e.message));
       res.json({ success: true });
     } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
   }

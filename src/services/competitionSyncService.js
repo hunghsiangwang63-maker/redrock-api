@@ -3,7 +3,7 @@
  * scoringSystem === 'competition_management_v2' 的賽事，跨專案直寫 Redrock-comp 的 `competitions` collection。
  *
  * 計分系統資料模型：一場賽事＝一個 `competitions` 文件
- *   { eventName, categories:[{name,color,rounds{賽制細節}}], athletes:{ <key>:{name,catIdx,round,bib,order,gender,birthday,phone,email,team,origId} }, visible, ... }
+ *   { eventName, categories:[{name,color,rounds{賽制細節}}], athletes:{ <key>:{name,catIdx,round,bib,order,gender,team,practiceGym,honorary,origId} }, visible, ... }
  *   選手是巢狀在賽事文件的 athletes map（非獨立 collection）。
  *
  * 分工：RedRock 建「賽事 + 組別(categories 名稱) + 報名名單(athletes)」；rounds 賽制/評審/分數細節由計分系統那邊設定。
@@ -40,9 +40,8 @@ const mapAthlete = (competition, registration) => {
     bib: '',                 // 號碼布由計分系統排
     order: 0,
     gender: toGenderZh(registration.gender || cf.gender || cf['性別'] || ''),
-    birthday: registration.birthday || '',
-    phone: registration.phone || '',
-    email: registration.email || '',
+    // ⚠️ 2026-12-14：不再推 birthday／phone／email 到計分系統——該專案的資料庫規則「公開可讀」（讓觀眾看即時比分），
+    // 這些個資（含未成年）會被任何人讀到；計分頁本來就不使用這三個欄位。個資只留在紅石報名紀錄。
     // 隊伍：自訂欄位有填隊伍就用它；否則帶「平常練習岩館」——計分系統各畫面都在選手姓名旁顯示 team，
     // 現場可直接看到選手來自哪個岩館（另存 practiceGym 原值，供日後計分系統單獨使用）
     // 榮譽參賽（不列入名次）：計分系統沒有對應欄位，先在隊伍欄尾端加「・榮譽參賽」（各畫面都在選手名旁顯示隊伍，
@@ -99,9 +98,10 @@ const syncCompAthlete = async (competition, registration) => {
         [`athletes.${key}.name`]: ath.name,
         [`athletes.${key}.catIdx`]: ath.catIdx,
         [`athletes.${key}.gender`]: ath.gender,
-        [`athletes.${key}.birthday`]: ath.birthday,
-        [`athletes.${key}.phone`]: ath.phone,
-        [`athletes.${key}.email`]: ath.email,
+        // 順便清掉舊版已推過去的個資欄位（見 mapAthlete 註解）
+        [`athletes.${key}.birthday`]: admin.firestore.FieldValue.delete(),
+        [`athletes.${key}.phone`]: admin.firestore.FieldValue.delete(),
+        [`athletes.${key}.email`]: admin.firestore.FieldValue.delete(),
         [`athletes.${key}.team`]: ath.team,
         [`athletes.${key}.practiceGym`]: ath.practiceGym,
         [`athletes.${key}.honorary`]: ath.honorary,
@@ -137,9 +137,9 @@ const syncAllAthletes = async (competition, registrations) => {
       update[`athletes.${key}.name`] = ath.name;
       update[`athletes.${key}.catIdx`] = ath.catIdx;
       update[`athletes.${key}.gender`] = ath.gender;
-      update[`athletes.${key}.birthday`] = ath.birthday;
-      update[`athletes.${key}.phone`] = ath.phone;
-      update[`athletes.${key}.email`] = ath.email;
+      update[`athletes.${key}.birthday`] = admin.firestore.FieldValue.delete(); // 清掉舊版推過去的個資欄位
+      update[`athletes.${key}.phone`] = admin.firestore.FieldValue.delete();
+      update[`athletes.${key}.email`] = admin.firestore.FieldValue.delete();
       update[`athletes.${key}.team`] = ath.team;
       update[`athletes.${key}.practiceGym`] = ath.practiceGym;
       update[`athletes.${key}.honorary`] = ath.honorary;

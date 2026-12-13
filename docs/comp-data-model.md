@@ -76,3 +76,7 @@ competitions/{id}/results/{round}                ← 成績：三種模式統一
 - **同分規則已集中在 `rank.js` 的單一比較器與名次迴圈**，`order.js` 與 `standings.js` 都直接用 `rankRound` 的結果，不再各自重寫（這是舊版漏改的根源）。
 - **黃金測試**：5 場賽事（Spider、Rumble、IFSC、榮譽參賽、換組別）×（各輪排名／名次／晉級、組別排名、最終名次、出場序）＝20 項，**與 2026-12-14 線上版輸出逐選手完全一致**。執行：`node --test src/comp/engine/engine.test.mjs`。
 - **尚未做**：資料遷移腳本、新資料庫寫入層、任何畫面、`rankRound` 以外的衍生（直播卡片、匯出）；Rumble 在「無出場序」與 `quota` 缺省等邊界尚未有專門測資（現有 5 場未涵蓋性別保障名額：**需另外補合成測資**）。
+
+## 6. 修正（2026-12-14）：成績的「路線」改用 map，不用陣列
+第 3 節寫的 `routes:[ {...} ]` 改為 **以路線序字串為鍵的 map**：`results/{round}.routes = { "0": { <選手代號>: 成績 }, "1": {...} }`。
+原因：Firestore 不能用欄位路徑更新陣列元素，必須整個陣列覆寫（＝舊系統「後寫蓋前寫」的來源）；用 map 後每次輸入只更新 `routes.<序>.<選手代號>` 一個欄位。寫入與授權驗證見 `src/services/comp/compWrite.js`（分支 `comp-merge`，未掛路由、`COMP_DB_MODE` 預設 legacy）。引擎讀取時需把 map 轉回陣列（遷移 `toNew` 輸出格式同步調整，待做）。

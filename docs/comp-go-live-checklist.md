@@ -12,7 +12,7 @@
 | 五處舊專案連線點切換改造 | ✅ 完成（舊模式行為不變，有測試） |
 | 員工端管理頁／裁判頁／觀眾站 | 🟡 完成並在本機實測（分支 `comp-engine`，**未合併、未部署**）；**手機真機、員工端真實登入未看過** |
 | 資料遷移與影子比對腳本 | ✅ 5 場現有賽事比對一致（12/19 模擬賽前跑的，**賽後必須重跑**） |
-| 網域 `comp.redrocktaiwan.com` 的獨立站台 | 🟡 程式與 build target 已備好；站台與網域尚未建立（需你同意）。會員端網址 `/comp` 可先用 |
+| 網域 `comp.redrocktaiwan.com` 的獨立站台 | 🟡 Hosting 站台 **`redrock-comp-viewer` 已建立並部署**（`https://redrock-comp-viewer.web.app`，頁面可開，API 要等新模式啟用才有資料）；**自訂網域尚未綁定**（`comp.redrocktaiwan.com` 仍指向舊計分系統，不能動，否則舊系統下線）|
 | 資料庫備份還原演練 | ⬜ 第一份備份尚未產生 |
 | 完整測試賽事（P6） | ⬜ |
 
@@ -95,3 +95,13 @@
 
 ## 相關文件
 `comp-merge-plan.md`（總計畫與決策）、`comp-new-system-spec.md`（規格，含 §6 裁判走後端、§7 觀眾 API、§8–9 切換點）、`comp-data-model.md`、`comp-feature-inventory.md`（舊系統完整行為與風險）、`comp-infra-status.md`（新資料庫現況）。程式分支：後端 `comp-merge`、前端 `comp-engine`；本機測試伺服器 `node scripts/compDevServer.js`。
+
+## 附：觀眾站獨立網域的建立紀錄與切換步驟（2026-12-14）
+**已完成（不影響現況）**：在主專案 `redrock-dev-a35c1` 建立 Hosting 站台 `redrock-comp-viewer`，`firebase.json` 新增對應項目（前端分支 `comp-engine`），`npm run build:comp` 產生 `dist-comp` 後以 `firebase deploy --only hosting:redrock-comp-viewer --project redrock-dev-a35c1` 部署；`/`、`/任意代號`、`/judge/任意代號` 都回 200（單頁應用）。後端 CORS 允許清單已加入 `https://redrock-comp-viewer.web.app`（分支 `comp-merge`，**要隨後端合併部署後才生效**）；`https://comp.redrocktaiwan.com` 本來就在允許清單內。
+**⚠️ 為什麼沒有綁定 `comp.redrocktaiwan.com`**：這個網域目前是舊計分系統（`redrock-comp` 專案）在用，12/19 模擬賽也用它；把它移到新站台會讓舊系統立刻下線。**要等階段 4 正式切換時才動。**
+**切換日步驟**：
+1. 先用測試子網域驗證流程（例如 `comp-test.redrocktaiwan.com`）：Firebase 主控台 → Hosting → 站台 `redrock-comp-viewer` →「新增自訂網域」→ 依畫面在 Cloudflare 新增 TXT（驗證）與 A／AAAA 記錄（DNS only、不要開代理，TTL 300）→ 等憑證簽發（可能需數十分鐘到數小時）→ 用手機實測觀眾頁與裁判頁。
+2. 正式切換：舊專案 `redrock-comp` 的站台先移除自訂網域 `comp.redrocktaiwan.com` → 新站台新增同一個網域 → Cloudflare 記錄改為新站台提供的值 → 等憑證簽發（**這段時間網域可能暫時無法使用，請安排在沒有賽事的時段**）。
+3. 切換後 `https://comp.redrocktaiwan.com/` 就是新版觀眾站（舊的比賽網址會 404，需事先通知）；舊專案保留 30 天唯讀。
+4. 回退：反向操作（網域移回舊站台）；或直接把 `COMP_DB_MODE` 改回 `legacy` 並把 DNS 指回舊站台。
+**備註**：用代碼登入的裁判在新網域可直接用；用會員帳號登入的裁判會被導去 `app.redrocktaiwan.com` 登入後回到裁判頁（見前文）。

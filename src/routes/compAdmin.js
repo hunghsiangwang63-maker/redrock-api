@@ -7,6 +7,7 @@ const { authenticate, auditLog } = require('../middleware/auth');
 const { requireMerged, getCompStore } = require('../services/comp/compDb');
 const S = require('../services/comp/compFinishService');
 const R = require('../services/comp/compResultService');
+const T = require('../services/comp/compSeatService');
 
 const router = express.Router();
 const STATUS = { COMP_NOT_FOUND: 404, CATEGORY_NOT_FOUND: 404 };
@@ -60,6 +61,44 @@ router.post('/:id/final-standings', requireMerged, authenticate, auditLog('comp.
     const db = await guard(req, res); if (!db) return;
     res.json(await R.computeFinalStandings(db, { compId: req.params.id, actor: { id: req.staff.id, name: req.staff.name } }));
   } catch (e) { send(res, e); }
+});
+
+// ── 裁判席位與臨時代碼、賽事管理員 ──
+const actorOf = (req) => ({ id: req.staff.id, name: req.staff.name, role: req.staff.role });
+const memberExists = async (id) => (await require('../config/firebase').getDb().collection('members').doc(String(id)).get()).exists;
+const lookupStaff = async (id) => { const d = await require('../config/firebase').getDb().collection('staff').doc(String(id)).get(); return d.exists ? { id: d.id, ...d.data() } : null; };
+const sendSeat = (res, e) => (e && e.problems ? res.status(400).json({ error: e.code, message: e.message, problems: e.problems }) : e && e.notFound ? res.status(400).json({ error: e.code, message: e.message, notFound: e.notFound }) : send(res, e));
+
+// 管理端檢視：席位＋持有人類型（會員顯示姓名；不回傳代碼或雜湊）
+router.get('/:id/seats', requireMerged, authenticate, async (req, res) => {
+  try {
+    const db = await guard(req, res); if (!db) return;
+    const comp = (await db.collection('competitions').doc(req.params.id).get()).data();
+    const out = [];
+    for (const s of comp.seats || []) {
+      const p = (await db.collection('competitions').doc(req.params.id).collection('seatPrivate').doc(s.id).get()).data() || {};
+      let holder = null;
+      if (p.holder && p.holder.type === 'member') { const m = await require('../config/firebase').getDb().collection('members').doc(p.holder.memberId).get(); holder = { type: 'member', memberId: p.holder.memberId, name: m.exists ? m.data().name : '' }; }
+      else if (p.holder) holder = { type: 'code', issuedAt: p.codeIssuedAt || null };
+      out.push({ ...s, holder });
+    }
+    res.json({ seats: out, managers: comp.managers || [] });
+  } catch (e) { send(res, e); }
+});
+router.put('/:id/seats', requireMerged, authenticate, auditLog('comp.seats_save'), async (req, res) => {
+  try { const db = await guard(req, res); if (!db) return; res.json(await T.saveSeats(db, { compId: req.params.id, seats: (req.body || {}).seats, actor: actorOf(req) })); } catch (e) { sendSeat(res, e); }
+});
+router.post('/:id/seats/:seatId/member', requireMerged, authenticate, auditLog('comp.seat_member'), async (req, res) => {
+  try { const db = await guard(req, res); if (!db) return; res.json(await T.assignMember(db, { compId: req.params.id, seatId: req.params.seatId, memberId: (req.body || {}).memberId, actor: actorOf(req), memberExists })); } catch (e) { sendSeat(res, e); }
+});
+router.post('/:id/seats/:seatId/code', requireMerged, authenticate, auditLog('comp.seat_code'), async (req, res) => {
+  try { const db = await guard(req, res); if (!db) return; res.json(await T.issueCode(db, { compId: req.params.id, seatId: req.params.seatId, actor: actorOf(req) })); } catch (e) { sendSeat(res, e); }
+});
+router.delete('/:id/seats/:seatId/holder', requireMerged, authenticate, auditLog('comp.seat_revoke'), async (req, res) => {
+  try { const db = await guard(req, res); if (!db) return; res.json(await T.revokeSeat(db, { compId: req.params.id, seatId: req.params.seatId, actor: actorOf(req) })); } catch (e) { sendSeat(res, e); }
+});
+router.put('/:id/managers', requireMerged, authenticate, auditLog('comp.managers_set'), async (req, res) => {
+  try { const db = await guard(req, res); if (!db) return; res.json(await T.setManagers(db, { compId: req.params.id, staffIds: (req.body || {}).staffIds, actor: actorOf(req), lookupStaff })); } catch (e) { sendSeat(res, e); }
 });
 
 module.exports = router;

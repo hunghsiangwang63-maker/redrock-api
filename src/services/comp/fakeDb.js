@@ -7,7 +7,7 @@ function makeDb(seed = {}) {
     path, id: path.split('/').pop(),
     collection: (n) => colRef(path + '/' + n),
     get: async () => ({ exists: store.has(path), id: path.split('/').pop(), data: () => clone(store.get(path)) }),
-    update: async (u) => applyUpdate(path, u), set: async (d) => { store.set(path, clone(d)); },
+    update: async (u) => applyUpdate(path, u), delete: async () => { store.delete(path); }, set: async (d) => { store.set(path, clone(d)); },
   });
   let autoN = 0;
   const colRef = (path) => ({ path, add: async (d) => { const id = 'auto' + (++autoN); store.set(path + '/' + id, clone(d)); return { id }; }, doc: (id) => ref(path + '/' + id), get: async () => ({ docs: [...store.keys()].filter((k) => k.startsWith(path + '/') && !k.slice(path.length + 1).includes('/')).map((k) => ({ id: k.split('/').pop(), data: () => clone(store.get(k)) })) }) });
@@ -16,8 +16,8 @@ function makeDb(seed = {}) {
     collection: (n) => colRef(n), store,
     async runTransaction(fn) {
       const writes = [];
-      const tx = { get: (r) => r.get(), update: (r, u) => writes.push([r.path, u]), set: (r, d) => writes.push([r.path, null, d]) };
-      const out = await fn(tx); writes.forEach(([p, u, d]) => (u ? applyUpdate(p, u) : store.set(p, clone(d)))); return out;
+      const tx = { get: (r) => r.get(), update: (r, u) => writes.push([r.path, u]), set: (r, d) => writes.push([r.path, null, d]), delete: (r) => writes.push([r.path, null, undefined, true]) };
+      const out = await fn(tx); writes.forEach(([p, u, d, del]) => (del ? store.delete(p) : u ? applyUpdate(p, u) : store.set(p, clone(d)))); return out;
     },
   };
   return db;

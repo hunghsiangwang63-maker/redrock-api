@@ -1,0 +1,38 @@
+/**
+ * 新版計分系統：裁判端 API（草稿；尚未掛到 index.js，COMP_DB_MODE 預設 legacy 時一律 503）。
+ * 登入：臨時代碼（免登入、限流）或會員帳號（須為席位持有人）；成績一律走後端（見 compSeatService）。
+ */
+const express = require('express');
+const jwt = require('jsonwebtoken');
+const rateLimit = require('express-rate-limit');
+const { authenticateMember } = require('../middleware/auth');
+const { requireMerged, getCompStore } = require('../services/comp/compDb');
+const T = require('../services/comp/compSeatService');
+
+const router = express.Router();
+const send = (res, e) => {
+  if (e && e.code && /^[A-Z_]+$/.test(e.code)) return res.status(e.code === 'COMP_NOT_FOUND' ? 404 : ['INVALID_TOKEN', 'SEAT_REVOKED'].includes(e.code) ? 401 : 400).json({ error: e.code, message: e.message });
+  console.error('[compJudge]', e); return res.status(500).json({ error: 'SERVER_ERROR', message: '伺服器錯誤' });
+};
+// 代碼猜測限流：每個 IP 每 15 分鐘 20 次
+const codeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, message: { error: 'RATE_LIMITED', message: '嘗試次數過多，請稍後再試' } });
+
+router.post('/:id/login-code', requireMerged, codeLimiter, async (req, res) => {
+  try { res.json(await T.loginCode(getCompStore(), jwt, { compId: req.params.id, code: (req.body || {}).code })); } catch (e) { send(res, e); }
+});
+router.post('/:id/login-member', requireMerged, authenticateMember, async (req, res) => {
+  try { res.json(await T.loginMember(getCompStore(), jwt, { compId: req.params.id, seatId: (req.body || {}).seatId, memberId: req.member.id })); } catch (e) { send(res, e); }
+});
+
+// 送出成績（裁判憑證在 Authorization: Bearer）
+router.put('/:id/result', requireMerged, async (req, res) => {
+  try {
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    const claims = T.verifyJudgeToken(jwt, token);
+    if (claims.compId !== req.params.id) return res.status(403).json({ error: 'WRONG_COMP', message: '憑證與賽事不符' });
+    const b = req.body || {};
+    res.json(await T.submitJudgeResult(getCompStore(), { claims, categoryId: b.categoryId, round: b.round, routeIndex: Number(b.routeIndex), athleteId: b.athleteId, payload: b.payload, FieldValue: require('firebase-admin').firestore.FieldValue }));
+  } catch (e) { send(res, e); }
+});
+
+module.exports = router;

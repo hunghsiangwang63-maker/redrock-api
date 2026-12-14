@@ -25,6 +25,7 @@
 
 ## 階段 1：合併部署（行為不變）——模擬賽結束後
 - [ ] ⛔ 使用者明確說「允許推送，允許部署」
+- [ ] **引擎副本防漂移**：`sh scripts/sync-comp-engine.sh --check`（或跑 `src/services/comp/engineSync.test.js`）必須通過——後端 `src/comp-engine` 與前端 `src/comp/engine`＋`migrate` 逐檔相同；之後前端引擎每次改動都要重新同步並重跑兩邊測試
 - [ ] 合併 `comp-merge`（後端）與 `comp-engine`（前端）到 `main`；確認 `CLAUDE.md` 合併無衝突（兩邊都在檔尾新增，保留兩邊）
 - [ ] 後端部署：`COMP_DB_MODE` **不設定**（預設 legacy）；等 Railway 最新部署 SUCCESS 後量速度（`/_diag/latency`，單筆讀取約 50～70ms 正常、約 500ms 就是慢實例，慢就 `railway redeploy` 換實例）
 - [ ] 前端 build 兩個 target 並部署；確認線上版本碼一致

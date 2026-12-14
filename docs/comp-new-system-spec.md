@@ -81,3 +81,7 @@ service cloud.firestore {
 
 ## 7. 觀眾端資料來源決定（2026-12-14）
 觀眾端不直接讀資料庫，改讀後端唯讀 API（`GET /comp-public`、`GET /comp-public/:id`，`routes/compPublic.js`）：只回最小資料（無 registrationId、席位、管理員、稽核、個資），記憶體快取（進行中 3 秒、已結束 60 秒、清單 15 秒）＋每 IP 每分鐘 120 次限流；前端每 5 秒輪詢、分頁隱藏時暫停，用共用引擎在前端算排名。好處：資料庫規則可完全唯讀鎖死、不用另外維護公開欄位白名單；代價：不是即時推播（延遲約 3～8 秒，賽事成績表可接受）。**用量估算**：每次更新約讀 選手數＋3 筆；全場同時任意多位觀眾，後端每 3 秒最多更新一次，8 小時賽事約 10 萬次讀取以內（費用可忽略）。若日後需要更即時，可改回 Firestore 即時監聽（需規則白名單與模擬器測試）。
+
+## 8. 切換時要一併處理的舊專案連線點（盤點，2026-12-14）
+`COMP_DB_MODE=merged` 目前已涵蓋：報名同步（competitionSyncService 四個函式）、拉取最終名次、贊助商管理（competitions.js 的 sponsors 路由）。**仍連著舊專案、切換前必須改的**：`competitions.js`（約 305、1540 行：讀賽事結束／計分狀態）、`competitionInsuranceRosterService.js`（保險名冊讀賽事）、`compAuthService.js`（員工 SSO 簽發舊計分系統 token，新版改用員工端登入、此檔可停用）、`compBackupService.js`（舊專案備份；新庫已有排程備份，賽事日手動匯出需改指新庫）、`competitionSyncService.js` 內的 `autoEnableScoringSweep`（約 240 行，賽前自動開啟計分，需改寫成更新新庫的 `scoringOpen`）。
+Excel 匯出：觀眾端與管理端共用 `GET /comp-public/:id/export/{results|order|order-one}`（引擎產生內容，與舊系統逐表逐格比對一致；「性別」欄在去識別化測資因各輪隨機值而略過比對）。贊助商：`GET /comp-public/sponsors`，遷移用 `scripts/migrateComp.js --sponsors`。

@@ -29,6 +29,7 @@ const express = require('express'); const cors = require('cors');
   ['贊助一', '贊助二', '贊助三'].forEach((n, i) => s.set('sponsors/s' + i, { name: n, logo: png, sortOrder: i }));
   const app = express(); app.use(cors()); app.use(express.json());
   app.use('/comp', require('../src/routes/compAdmin')); app.use('/comp-judge', require('../src/routes/compJudge')); app.use('/comp-public', require('../src/routes/compPublic'));
+  app.post('/dev/clear-cache', (q, r) => { require('../src/services/comp/compPublicService').clearCache(); r.json({ ok: true }); });
   app.get('/staff', (q, r) => r.json({ staffList: [{ id: 'dev', name: '開發管理員' }, { id: 's9', name: '王小明' }, { id: 's10', name: '李小華' }] }));
   const port = Number(process.argv[2] || 3011); app.listen(port, () => console.log(`compDevServer http://localhost:${port}  賽事 id: demo`));
 })();

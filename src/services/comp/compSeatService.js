@@ -174,6 +174,28 @@ async function submitJudgeResult(db, { claims, categoryId, round, routeIndex, at
   });
 }
 
+/** 裁判頁需要的資料：只含該席位被指派的組別／輪次（選手姓名、背號、出場序、路線名稱／分數設定、已登記成績）。不含任何個資。 */
+async function judgeData(db, { claims }) {
+  const cref = compRefOf(db, claims.compId); const cs = await cref.get(); if (!cs.exists) throw fail('COMP_NOT_FOUND');
+  const comp = cs.data(); const seat = (comp.seats || []).find((s) => s.id === claims.seatId); if (!seat) throw fail('SEAT_NOT_FOUND');
+  const ps = await privRef(db, claims.compId, claims.seatId).get();
+  if (!ps.exists || ps.data().version !== claims.ver || !ps.data().holder) throw fail('SEAT_REVOKED', '此席位已被改派或作廢，請重新登入');
+  const athletes = (await cref.collection('athletes').get()).docs.map((d) => ({ ...d.data(), id: d.id }));
+  const blocks = [];
+  for (const a of seat.assignments || []) {
+    const cat = (comp.categories || []).find((c) => c.id === a.categoryId); const rc = cat && cat.rounds && cat.rounds[a.round]; if (!rc || !rc.enabled) continue;
+    const rs = await cref.collection('results').doc(a.round).get(); const routes = (rs.exists && rs.data().routes) || {};
+    const results = {}; for (let n = a.fromRoute; n <= a.toRoute; n++) results[n - 1] = routes[n - 1] || {};
+    blocks.push({
+      categoryId: cat.id, categoryName: cat.name, round: a.round, mode: rc.mode, fromRoute: a.fromRoute, toRoute: a.toRoute, finished: !!rc.finished,
+      routes: (rc.routes || []).map((r, i) => ({ index: i, name: r.name || `B${i + 1}`, points: r.points != null ? r.points : (rc.defaultPoints != null ? rc.defaultPoints : null), tiers: r.tiers || rc.defaultTiers || null })),
+      athletes: athletes.filter((x) => x.categoryId === cat.id && x.participation && x.participation[a.round]).map((x) => ({ id: x.id, name: x.name, bib: x.bib || '', order: x.participation[a.round].order || 0 })).sort((p, q) => p.order - q.order),
+      results,
+    });
+  }
+  return { seat: { id: seat.id, label: seat.label }, comp: { name: (comp.meta && comp.meta.name) || '', status: comp.status, scoringOpen: !!comp.scoringOpen }, blocks };
+}
+
 /** 指派賽事管理員（只有總管理者／館長可改；staff 必須存在且啟用）。lookupStaff(id) → {id,name,isActive}|null。 */
 async function setManagers(db, { compId, staffIds, actor, lookupStaff }) {
   if (!actor || !['super_admin', 'gym_manager'].includes(actor.role)) throw fail('FORBIDDEN', '只有總管理者或館長可以指派賽事管理員');
@@ -187,4 +209,4 @@ async function setManagers(db, { compId, staffIds, actor, lookupStaff }) {
   return { managers };
 }
 
-module.exports = { validateSeats, saveSeats, assignMember, issueCode, revokeSeat, loginMember, loginCode, verifyJudgeToken, signJudgeToken, submitJudgeResult, setManagers, hashCode, normCode, CODE_LEN };
+module.exports = { validateSeats, saveSeats, assignMember, issueCode, revokeSeat, loginMember, loginCode, verifyJudgeToken, signJudgeToken, submitJudgeResult, judgeData, setManagers, hashCode, normCode, CODE_LEN };

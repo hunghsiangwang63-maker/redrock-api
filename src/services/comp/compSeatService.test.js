@@ -115,3 +115,17 @@ test('憑證驗證', () => {
   assert.throws(() => S.verifyJudgeToken(jwt, 'abc'), (e) => e.code === 'INVALID_TOKEN');
   assert.throws(() => S.verifyJudgeToken(jwt, jwt.sign({ type: 'member' }, 'test-secret')), (e) => e.code === 'INVALID_TOKEN');
 });
+
+test('裁判頁資料：只含被指派範圍，無個資；失效後拒絕', async () => {
+  const db = mk();
+  await S.saveSeats(db, { compId: 'c', seats: [{ label: '裁判1', assignments: [A(2, 3)] }], actor });
+  const i = await S.issueCode(db, { compId: 'c', seatId: 's1', actor });
+  const claims = S.verifyJudgeToken(jwt, (await S.loginCode(db, jwt, { compId: 'c', code: i.code })).token);
+  await S.submitJudgeResult(db, { claims, categoryId: 'c1', round: 'Q', routeIndex: 1, athleteId: 'a1', payload: { topAttempts: 1, zoneAttempts: 1 }, FieldValue: FV });
+  const d = await S.judgeData(db, { claims });
+  assert.equal(d.blocks.length, 1); assert.deepEqual(Object.keys(d.blocks[0].results), ['1', '2']); assert.ok(d.blocks[0].results[1].a1);
+  assert.deepEqual(d.blocks[0].athletes.map((x) => x.id), ['a1']);
+  assert.ok(!JSON.stringify(d).match(/phone|email|birthday|codeHash/));
+  await S.revokeSeat(db, { compId: 'c', seatId: 's1', actor });
+  assert.equal(await code(S.judgeData(db, { claims })), 'SEAT_REVOKED');
+});

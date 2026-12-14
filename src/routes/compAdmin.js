@@ -31,6 +31,18 @@ async function guard(req, res) {
 }
 const cleanIds = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 500) : undefined);
 
+// 管理端總覽：賽事、選手、各輪成績（供員工端計分管理頁用引擎在前端算排名；不含任何個資）
+router.get('/:id/overview', requireMerged, authenticate, async (req, res) => {
+  try {
+    const db = await guard(req, res); if (!db) return;
+    const ref = db.collection('competitions').doc(req.params.id);
+    const comp = (await ref.get()).data();
+    const athletes = (await ref.collection('athletes').get()).docs.map((d) => ({ ...d.data(), id: d.id }));
+    const results = {}; for (const r of ['Q', 'S', 'F']) { const s = await ref.collection('results').doc(r).get(); results[r] = s.exists ? s.data() : { routes: {} }; }
+    res.json({ id: req.params.id, competition: comp, athletes, results });
+  } catch (e) { send(res, e); }
+});
+
 // 預覽：晉級名單、新增者、出場序、同分警示（不寫入）
 router.post('/:id/categories/:cat/rounds/:round/finish-preview', requireMerged, authenticate, async (req, res) => {
   try {

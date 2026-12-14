@@ -24,6 +24,15 @@ router.post('/:id/login-member', requireMerged, authenticateMember, async (req, 
   try { res.json(await T.loginMember(getCompStore(), jwt, { compId: req.params.id, seatId: (req.body || {}).seatId, memberId: req.member.id })); } catch (e) { send(res, e); }
 });
 
+// 裁判頁資料（僅被指派的組別輪次；無個資）
+router.get('/:id/data', requireMerged, async (req, res) => {
+  try {
+    const claims = T.verifyJudgeToken(jwt, (req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+    if (claims.compId !== req.params.id) return res.status(403).json({ error: 'WRONG_COMP', message: '憑證與賽事不符' });
+    res.json(await T.judgeData(getCompStore(), { claims }));
+  } catch (e) { send(res, e); }
+});
+
 // 送出成績（裁判憑證在 Authorization: Bearer）
 router.put('/:id/result', requireMerged, async (req, res) => {
   try {

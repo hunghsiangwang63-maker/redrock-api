@@ -28,7 +28,7 @@ app.use(cors({
     'https://redrock-member.web.app', 'https://redrock-staff.web.app',
     'https://redrock-dev-a35c1.web.app', 'https://redrock-dev-a35c1.firebaseapp.com',
     // 計分系統（redrock-comp，獨立 Firebase 專案）：2026-08-15 起呼叫 /comp-auth 身分驗證橋接
-    'https://comp.redrocktaiwan.com', 'https://redrock-comp.web.app',
+    'https://comp.redrocktaiwan.com', 'https://redrock-comp.web.app', 'https://redrock-comp-viewer.web.app',
   ],
   credentials: true,
   exposedHeaders: ['X-Refreshed-Token'],   // 會員登入滑動續期：前端要讀得到新 token

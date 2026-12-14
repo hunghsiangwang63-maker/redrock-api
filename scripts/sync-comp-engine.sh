@@ -5,7 +5,7 @@ set -e
 WEB="${1:-$HOME/Downloads/redrock-web}"
 DST="$(cd "$(dirname "$0")/.." && pwd)/src/comp-engine"
 rm -rf "$DST"; mkdir -p "$DST/__fixtures__"
-for f in constants model scoring rank order standings advance ifscEdit index; do cp "$WEB/src/comp/engine/$f.js" "$DST/$f.js"; done
+for f in constants model scoring rank order standings advance ifscEdit exportRows index; do cp "$WEB/src/comp/engine/$f.js" "$DST/$f.js"; done
 sed "s#'../engine/constants.js'#'./constants.js'#" "$WEB/src/comp/migrate/fromNew.js" > "$DST/fromNew.js"
 echo "export { fromNew } from './fromNew.js';" >> "$DST/index.js"
 echo '{ "type": "module" }' > "$DST/package.json"

@@ -3,6 +3,7 @@
  *   node scripts/migrateComp.js                 讀全部賽事，轉成新格式，輸出報告＋用引擎比對「舊格式直算」與「新格式直算」的每一輪排名
  *   node scripts/migrateComp.js --out DIR       另把每場賽事的新格式 JSON（無個資）寫到 DIR
  *   node scripts/migrateComp.js --commit        （需 COMP_DB_MODE=merged 且新資料庫 comp 已建立）寫入新資料庫；未指定 --only 時拒絕執行
+ *   --sponsors                                  另把贊助商資料複製到新資料庫（需 merged 模式；已存在不覆蓋）
  *   --only <舊賽事id>                           只處理指定賽事
  * 用法：NODE_PATH=$PWD/node_modules railway run --service redrock-api node scripts/migrateComp.js
  */
@@ -43,6 +44,12 @@ const args = process.argv.slice(2); const has = (f) => args.includes(f); const v
       for (const r of ['Q', 'S', 'F']) await cref.collection('results').doc(r).set(nw.results[r]);
       console.log('  ✔ 已寫入新資料庫');
     }
+  }
+  if (has('--sponsors')) { // 贊助商（含 _settings 顯示期間）整批複製到新資料庫；已存在的不覆蓋
+    const { getCompStore, isMerged } = require('../src/services/comp/compDb'); if (!isMerged()) { console.error('COMP_DB_MODE 不是 merged，拒絕寫入'); process.exit(1); }
+    const store = getCompStore(); const sp = (await db.collection('sponsors').get()).docs; let n = 0;
+    for (const d of sp) { const ref = store.collection('sponsors').doc(d.id); if (!(await ref.get()).exists) { await ref.set(d.data()); n++; } }
+    console.log(`贊助商：來源 ${sp.length} 筆，新增 ${n} 筆`);
   }
   console.log(diffs ? `\n共 ${diffs} 輪不一致` : '\n全部輪次一致 ✔');
 })().catch((e) => { console.error(e); process.exit(1); });

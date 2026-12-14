@@ -33,4 +33,15 @@ async function load(db, id) {
     athletes, results, serverTime: Date.now(),
   };
 }
-module.exports = { listCompetitions, getCompetition, clearCache };
+// 贊助商 Logo：sponsors 集合（員工端管理）；顯示期間為全域設定 sponsors/_settings，未設定或不在期間內＝不顯示；hidden 者不顯示；依 sortOrder、新增先後
+async function getSponsors(db, today) {
+  return hit('sponsors', TTL.list, async () => {
+    const snap = (await db.collection('sponsors').get()).docs; let period = null; const list = [];
+    snap.forEach((d) => { if (d.id === '_settings') period = d.data(); else { const sp = d.data(); if (sp.logo && sp.hidden !== true) list.push({ id: d.id, name: sp.name || '', logo: sp.logo, sortOrder: sp.sortOrder, createdAt: sp.createdAt || '' }); } });
+    const t = today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // 台灣日期
+    if (!period || !period.startDate || !period.endDate || t < period.startDate || t > period.endDate) return [];
+    list.sort((a, b) => { const sa = a.sortOrder != null ? a.sortOrder : 99999, sb = b.sortOrder != null ? b.sortOrder : 99999; if (sa !== sb) return sa - sb; return a.createdAt < b.createdAt ? -1 : 1; });
+    return list.map(({ id, name, logo }) => ({ id, name, logo }));
+  });
+}
+module.exports = { listCompetitions, getCompetition, getSponsors, clearCache };

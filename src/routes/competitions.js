@@ -55,8 +55,9 @@ router.post('/sweep-expired-payments', authenticate, async (req, res) => {
 // ⚠️ 路由順序：GET /sponsors 必須註冊在下方 GET /:id 之前，否則會被 :id 參數路由吃掉。
 const getCompDbOr503 = (res) => {
   try {
-    const { getCompDb } = require('../config/compFirebase');
-    const cdb = getCompDb();
+    // 新版（COMP_DB_MODE=merged）：贊助商等資料改存新資料庫 comp；舊模式維持原專案
+    const cm = require('../services/comp/compDb');
+    const cdb = cm.isMerged() ? cm.getCompStore() : require('../config/compFirebase').getCompDb();
     if (!cdb) { res.status(503).json({ error: 'COMP_NOT_CONFIGURED', message: '計分系統金鑰未設定（COMP_FIREBASE_SA）' }); return null; }
     return cdb;
   } catch (e) {

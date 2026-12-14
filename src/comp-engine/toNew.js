@@ -76,7 +76,7 @@ export function toNew(comp, scores = {}) {
     PII.forEach((f) => { if (a[f] !== undefined && a[f] !== '') report.droppedPii++; });
     if (a.honorary) p.honorary = true;
     p.participation[a.round] = { order: a.order || 0 };
-    if ((prio[a.round] ?? 0) >= p._p) { p._p = prio[a.round] ?? 0; p.bib = a.bib || ''; p.name = a.name || ''; p.gender = a.gender || ''; p.team = a.team || ''; p.practiceGym = a.practiceGym || ''; }
+    if ((prio[a.round] ?? 0) >= p._p) { p._p = prio[a.round] ?? 0; p.bib = a.bib || ''; p.name = a.name || ''; p.gender = a.gender || p.gender; p.team = a.team || p.team; p.practiceGym = a.practiceGym || p.practiceGym; }
     docToNew[docId] = p.id; docRound[docId] = a.round;
   }
   for (const [base, cats] of Object.entries(seenCats)) if (cats.size > 1) report.categoryMoves.push({ registrationId: base, categories: [...cats] });

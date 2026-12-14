@@ -39,8 +39,8 @@ export function fromLegacy(comp, scores = {}) {
     if (!p) { p = { id: k, origId: baseOf(a), bib: '', name: '', gender: '', team: '', catIdx: a.catIdx, honorary: false, rounds: {}, _p: -1 }; athletes.set(k, p); }
     if (a.honorary) p.honorary = true;
     p.rounds[a.round] = { order: a.order || 0 };
-    // 基本資料以「最後一輪」的那份為準
-    if ((prio[a.round] ?? 0) >= p._p) { p._p = prio[a.round] ?? 0; p.bib = a.bib || ''; p.name = a.name || ''; p.gender = a.gender || ''; p.team = a.team || ''; }
+    // 基本資料以「最後一輪」的那份為準（性別／隊伍：後面輪次的文件若是空的，保留前面輪次已有的值）
+    if ((prio[a.round] ?? 0) >= p._p) { p._p = prio[a.round] ?? 0; p.bib = a.bib || ''; p.name = a.name || ''; p.gender = a.gender || p.gender; p.team = a.team || p.team; }
   }
   for (const p of athletes.values()) delete p._p;
 

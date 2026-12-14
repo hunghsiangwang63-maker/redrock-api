@@ -21,7 +21,7 @@ export function ifscStats(model, athleteId, round) {
 }
 
 // ── Spider ──
-const spiderAttempts = (model, id, r, pi) => model.results.spider?.[r]?.[pi]?.[id] || [];
+export const spiderAttempts = (model, id, r, pi) => model.results.spider?.[r]?.[pi]?.[id] || [];
 export const spiderRouteScore = (model, id, r, pi) => { const a = spiderAttempts(model, id, r, pi); return a.length ? Math.max(...a) : 0; };
 export const spiderRouteAttemptCount = (model, id, r, pi) => {
   const a = spiderAttempts(model, id, r, pi); if (!a.length) return 0;
@@ -47,7 +47,7 @@ const rumbleRoutePoints = (model, ci, r, pi) => {
   if (cf.probPoints && cf.probPoints[pi] != null && cf.probPoints[pi] !== '') return cf.probPoints[pi];
   return cf.pointsPerProblem || 1000;
 };
-const rumbleRouteScore = (model, ci, r, pi) => {
+export const rumbleRouteScore = (model, ci, r, pi) => {
   const total = rumbleRoutePoints(model, ci, r, pi); const c = rumbleCompleters(model, r, pi, ci);
   return c.length ? Math.round(total / c.length) : 0;
 };

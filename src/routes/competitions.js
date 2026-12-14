@@ -301,13 +301,8 @@ router.get('/:id/registrations', authenticate, rosterViewGate, async (req, res) 
     const compDocId = compDoc.exists ? compDoc.data().compDocId : null;
     if (compDocId) {
       try {
-        const { getCompDb } = require('../config/compFirebase');
-        const evDoc = await getCompDb().collection('competitions').doc(compDocId).get();
-        if (evDoc.exists) {
-          const bibByRegId = {};
-          Object.values(evDoc.data().athletes || {}).forEach(a => { if (a && a.origId && a.bib) bibByRegId[a.origId] = String(a.bib); });
-          registrations.forEach(r => { r.bibNumber = bibByRegId[r.id] || null; });
-        }
+        const bibByRegId = await require('../services/comp/compBibLookup').bibsByRegistration(compDocId);
+        if (bibByRegId) registrations.forEach(r => { r.bibNumber = bibByRegId[r.id] || null; });
       } catch (e) { console.error('[報名名單] 讀取計分系統背號失敗（不阻斷）:', e.message); }
     }
     await attachInvoiceStatus(getDb(), registrations);
@@ -1536,13 +1531,8 @@ router.post('/checkin/scan', authenticate, requireManagerOrStation, async (req, 
     let bibNumber = null;
     if (comp.compDocId) {
       try {
-        const { getCompDb } = require('../config/compFirebase');
-        const evDoc = await getCompDb().collection('competitions').doc(comp.compDocId).get();
-        if (evDoc.exists) {
-          const athletes = evDoc.data().athletes || {};
-          const hitAth = Object.values(athletes).find(a => a && a.origId === reg.id);
-          if (hitAth && hitAth.bib) bibNumber = String(hitAth.bib);
-        }
+        const bibs = await require('../services/comp/compBibLookup').bibsByRegistration(comp.compDocId);
+        if (bibs && bibs[reg.id]) bibNumber = bibs[reg.id];
       } catch (e) { console.error('[報到掃描] 讀取計分系統背號失敗（不阻斷）:', e.message); }
     }
     res.json({

@@ -31,6 +31,17 @@ async function guard(req, res) {
 }
 const cleanIds = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 500) : undefined);
 
+// 我可以管理的賽事清單（總管理者／館長看全部；其他員工只看被指派為管理員的）
+router.get('/', requireMerged, authenticate, async (req, res) => {
+  try {
+    const snap = await getCompStore().collection('competitions').get();
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((c) => S.canManage(c, req.staff))
+      .map((c) => ({ id: c.id, name: (c.meta && c.meta.name) || '', date: (c.meta && c.meta.date) || '', status: c.status || 'live', scoringOpen: !!c.scoringOpen, listed: c.listed !== false }))
+      .sort((a, b) => String(b.date || b.name).localeCompare(String(a.date || a.name)));
+    res.json(list);
+  } catch (e) { send(res, e); }
+});
+
 // 管理端總覽：賽事、選手、各輪成績（供員工端計分管理頁用引擎在前端算排名；不含任何個資）
 router.get('/:id/overview', requireMerged, authenticate, async (req, res) => {
   try {

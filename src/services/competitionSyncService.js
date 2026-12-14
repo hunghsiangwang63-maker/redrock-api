@@ -221,6 +221,20 @@ const pullFinalResults = async (competition) => {
 // 現在時間 >= (eventStartTime||'09:00') − 10 分鐘 → 讀計分系統賽事：未 ended 且未開啟 →
 // scoringEnabled=true ＋ 站內通知同館管理員。不論實際有沒有改（已手動開/已結束皆然），
 // RedRock 賽事標 scoringAutoEnabledAt（冪等：只自動處理一次——之後管理員手動關閉不會被重開）。
+// 賽前自動開計分的實際動作（抽出供測試）：賽事已結束或已開啟→'skipped'；否則開啟並回 'enabled'。
+// 新模式：status==='ended' 為結束、scoringOpen 為計分開關；舊模式維持 ended／scoringEnabled。
+const enableScoringIfNeeded = async (cdb, compDocId, merged) => {
+  const evRef = cdb.collection('competitions').doc(compDocId);
+  const ev = await evRef.get();
+  if (!ev.exists) return 'skipped';
+  const d = ev.data();
+  const ended = merged ? d.status === 'ended' : d.ended === true;
+  const open = merged ? d.scoringOpen === true : d.scoringEnabled === true;
+  if (ended || open) return 'skipped';
+  await evRef.update(merged ? { scoringOpen: true } : { scoringEnabled: true });
+  return 'enabled';
+};
+
 const autoEnableScoringSweep = async () => {
   try {
     const db = getDb();
@@ -237,12 +251,8 @@ const autoEnableScoringSweep = async () => {
       if (nowMin < hh * 60 + mm - 10) continue; // 未到開賽前 10 分鐘
       let action = 'skipped';
       try {
-        const cdb = getCompDb();
-        const evRef = cdb.collection('competitions').doc(c.compDocId);
-        const ev = await evRef.get();
-        if (ev.exists && ev.data().ended !== true && ev.data().scoringEnabled !== true) {
-          await evRef.update({ scoringEnabled: true });
-          action = 'enabled';
+        action = await enableScoringIfNeeded(isMergedMode() ? require('./comp/compDb').getCompStore() : getCompDb(), c.compDocId, isMergedMode());
+        if (action === 'enabled') {
           try {
             const { notifyGymManagers } = require('./notificationService');
             await notifyGymManagers({
@@ -268,5 +278,5 @@ const startAutoScoringTimer = () => {
 };
 
 module.exports = { COMP_SCORING, isCompScoring, mapAthlete, syncCompEvent, syncCompAthlete, syncAllAthletes, removeCompAthlete, pullFinalResults,
-  autoEnableScoringSweep, startAutoScoringTimer,
+  autoEnableScoringSweep, startAutoScoringTimer, enableScoringIfNeeded,
 };

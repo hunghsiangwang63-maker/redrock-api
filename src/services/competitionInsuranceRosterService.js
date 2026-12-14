@@ -51,13 +51,7 @@ async function buildCompetitionInsuranceRosterData(competitionId) {
   const bibByRegId = {};
   if (competition.compDocId) {
     try {
-      const { getCompDb } = require('../config/compFirebase');
-      const evDoc = await getCompDb().collection('competitions').doc(competition.compDocId).get();
-      if (evDoc.exists) {
-        Object.values(evDoc.data().athletes || {}).forEach(a => {
-          if (a && a.origId && a.bib != null && String(a.bib) !== '') bibByRegId[a.origId] = String(a.bib);
-        });
-      }
+      Object.assign(bibByRegId, (await require('./comp/compBibLookup').bibsByRegistration(competition.compDocId)) || {});
     } catch (e) { console.error('[保險名冊] 讀取計分系統背號失敗（不阻斷）:', e.message); }
   }
 

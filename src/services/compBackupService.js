@@ -66,6 +66,8 @@ async function mirrorCollection(db, items, destCollectionName) {
 }
 
 async function backupCompFirestore() {
+  // 新模式：資料在新資料庫 comp，自有每日／每週備份與時間點還原；舊專案已凍結，不再鏡射（避免把舊資料當成最新）
+  if (require('./comp/compDb').isMerged()) return { skipped: true, reason: 'MERGED_MODE_NATIVE_BACKUP' };
   const cdb = getCompDb();
   if (!cdb) return { skipped: true, reason: 'COMP_NOT_CONFIGURED' };
   const db = getDb();

@@ -19,7 +19,12 @@ const router = express.Router();
 const { verifyAndMintToken, ssoMintToken } = require('../services/compAuthService');
 const { authenticate, checkPermission } = require('../middleware/auth');
 
-router.post('/login', async (req, res) => {
+// 新版計分系統啟用後（COMP_DB_MODE=merged），舊計分系統的登入橋接停用：員工端改直接進「新版計分管理頁」，裁判改用席位
+const { isMerged } = require('../services/comp/compDb');
+router.get('/mode', (req, res) => res.json({ mode: isMerged() ? 'merged' : 'legacy' }));
+const retired = (req, res, next) => (isMerged() ? res.status(410).json({ error: 'COMP_AUTH_RETIRED', message: '新版計分系統已啟用，請由員工端「賽事計分」進入' }) : next());
+
+router.post('/login', retired, async (req, res) => {
   try {
     const { role, password, email, compId } = req.body || {};
     if (!['super_admin', 'sub_admin', 'judge'].includes(role)) {
@@ -34,7 +39,7 @@ router.post('/login', async (req, res) => {
   }
 });
 
-router.post('/sso', authenticate, async (req, res) => {
+router.post('/sso', retired, authenticate, async (req, res) => {
   try {
     const result = await ssoMintToken(req.staff.id);
     if (!result.ok) return res.status(403).json({ error: 'NO_COMP_ACCESS', message: result.message || '此帳號無計分系統管理權限' });

@@ -176,6 +176,15 @@ const removeCompAthlete = async (competition, registrationId) => {
 // syncFinalResults）負責寫回 RedRock 自己的 competitionRegistrations。
 // 現場手動加的選手（origId 不對應任何真實報名）自然找不到 regMap 對應項，略過不寫。
 const pullFinalResults = async (competition) => {
+  // 新版（COMP_DB_MODE=merged）：最終名次存在新資料庫的賽事文件，由 compResultService 整理；舊流程不受影響
+  if (require('./comp/compDb').isMerged()) {
+    if (!competition.compDocId) return { updated: 0, error: '計分系統賽事尚未建立' };
+    try {
+      const snap = await require('./comp/compDb').getCompStore().collection('competitions').doc(competition.compDocId).get();
+      if (!snap.exists) return { updated: 0, error: '找不到計分系統賽事文件' };
+      return require('./comp/compResultService').finalResultsByRegistration(snap.data());
+    } catch (e) { return { updated: 0, error: e.message }; }
+  }
   if (!isCompScoring(competition)) return { updated: 0, error: '非計分系統賽事' };
   const cdb = getCompDb();
   if (!cdb) return { updated: 0, error: '計分系統未設定金鑰（COMP_FIREBASE_SA）' };

@@ -6,6 +6,7 @@ const express = require('express');
 const { authenticate, auditLog } = require('../middleware/auth');
 const { requireMerged, getCompStore } = require('../services/comp/compDb');
 const S = require('../services/comp/compFinishService');
+const R = require('../services/comp/compResultService');
 
 const router = express.Router();
 const STATUS = { COMP_NOT_FOUND: 404, CATEGORY_NOT_FOUND: 404 };
@@ -37,6 +38,27 @@ router.post('/:id/categories/:cat/rounds/:round/finish', requireMerged, authenti
     const db = await guard(req, res); if (!db) return;
     const FieldValue = require('firebase-admin').firestore.FieldValue;
     res.json(await S.confirmFinish(db, { compId: req.params.id, categoryId: req.params.cat, round: req.params.round, manualAdvIds: cleanIds(req.body && req.body.advIds), FieldValue }));
+  } catch (e) { send(res, e); }
+});
+
+// 成績更正／清除（管理者；必填原因，寫稽核）。body：{ categoryId, routeIndex, athleteId, payload（null＝清除）, reason }
+router.put('/:id/results/:round', requireMerged, authenticate, auditLog('comp.result_correct'), async (req, res) => {
+  try {
+    const db = await guard(req, res); if (!db) return;
+    const b = req.body || {};
+    res.json(await R.correctResult(db, {
+      compId: req.params.id, categoryId: b.categoryId, round: req.params.round, routeIndex: Number(b.routeIndex), athleteId: b.athleteId,
+      payload: b.payload === undefined ? null : b.payload, reason: b.reason, actor: { id: req.staff.id, name: req.staff.name },
+      FieldValue: require('firebase-admin').firestore.FieldValue,
+    }));
+  } catch (e) { send(res, e); }
+});
+
+// 計算最終名次（賽事須已結束）；之後由紅石報名紀錄「拉取成績」讀取
+router.post('/:id/final-standings', requireMerged, authenticate, auditLog('comp.final_standings'), async (req, res) => {
+  try {
+    const db = await guard(req, res); if (!db) return;
+    res.json(await R.computeFinalStandings(db, { compId: req.params.id, actor: { id: req.staff.id, name: req.staff.name } }));
   } catch (e) { send(res, e); }
 });
 

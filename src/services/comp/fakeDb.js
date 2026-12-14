@@ -9,14 +9,15 @@ function makeDb(seed = {}) {
     get: async () => ({ exists: store.has(path), id: path.split('/').pop(), data: () => clone(store.get(path)) }),
     update: async (u) => applyUpdate(path, u), set: async (d) => { store.set(path, clone(d)); },
   });
-  const colRef = (path) => ({ path, doc: (id) => ref(path + '/' + id), get: async () => ({ docs: [...store.keys()].filter((k) => k.startsWith(path + '/') && !k.slice(path.length + 1).includes('/')).map((k) => ({ id: k.split('/').pop(), data: () => clone(store.get(k)) })) }) });
+  let autoN = 0;
+  const colRef = (path) => ({ path, add: async (d) => { const id = 'auto' + (++autoN); store.set(path + '/' + id, clone(d)); return { id }; }, doc: (id) => ref(path + '/' + id), get: async () => ({ docs: [...store.keys()].filter((k) => k.startsWith(path + '/') && !k.slice(path.length + 1).includes('/')).map((k) => ({ id: k.split('/').pop(), data: () => clone(store.get(k)) })) }) });
   function applyUpdate(path, u) { const d = store.get(path); if (!d) throw new Error('NOT_FOUND ' + path); for (const [k, v] of Object.entries(u)) setPath(d, k, v); }
   const db = {
     collection: (n) => colRef(n), store,
     async runTransaction(fn) {
       const writes = [];
-      const tx = { get: (r) => r.get(), update: (r, u) => writes.push([r.path, u]) };
-      const out = await fn(tx); writes.forEach(([p, u]) => applyUpdate(p, u)); return out;
+      const tx = { get: (r) => r.get(), update: (r, u) => writes.push([r.path, u]), set: (r, d) => writes.push([r.path, null, d]) };
+      const out = await fn(tx); writes.forEach(([p, u, d]) => (u ? applyUpdate(p, u) : store.set(p, clone(d)))); return out;
     },
   };
   return db;

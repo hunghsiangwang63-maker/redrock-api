@@ -20,6 +20,9 @@ const codeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeade
 router.post('/:id/login-code', requireMerged, codeLimiter, async (req, res) => {
   try { res.json(await T.loginCode(getCompStore(), jwt, { compId: req.params.id, code: (req.body || {}).code })); } catch (e) { send(res, e); }
 });
+router.get('/:id/my-seats', requireMerged, authenticateMember, async (req, res) => {
+  try { res.json(await T.mySeats(getCompStore(), { compId: req.params.id, memberId: req.member.id })); } catch (e) { send(res, e); }
+});
 router.post('/:id/login-member', requireMerged, authenticateMember, async (req, res) => {
   try { res.json(await T.loginMember(getCompStore(), jwt, { compId: req.params.id, seatId: (req.body || {}).seatId, memberId: req.member.id })); } catch (e) { send(res, e); }
 });

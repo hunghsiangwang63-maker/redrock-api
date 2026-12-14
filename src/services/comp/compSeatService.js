@@ -103,6 +103,15 @@ async function issueCode(db, { compId, seatId, actor }) {
 /** 作廢：清空持有人與代碼。 */
 const revokeSeat = (db, { compId, seatId, actor }) => setHolder(db, { compId, seatId, holder: null, actor, auditType: 'seat.revoke' });
 
+/** 這位會員在這場賽事持有的席位（登入裁判頁前先列出來讓他選）。 */
+async function mySeats(db, { compId, memberId }) {
+  const cs = await compRefOf(db, compId).get(); if (!cs.exists) throw fail('COMP_NOT_FOUND');
+  const comp = cs.data(); if (comp.status === 'ended') return { comp: { name: (comp.meta && comp.meta.name) || '' }, seats: [] };
+  const out = [];
+  for (const seat of comp.seats || []) { if (!seat.held) continue; const ps = await privRef(db, compId, seat.id).get(); const p = ps.exists ? ps.data() : null; if (p && p.holder && p.holder.type === 'member' && p.holder.memberId === memberId) out.push({ id: seat.id, label: seat.label }); }
+  return { comp: { name: (comp.meta && comp.meta.name) || '' }, seats: out };
+}
+
 /** 簽發裁判憑證（JWT）：會員持有者呼叫（memberId 必須就是持有人）。 */
 function signJudgeToken(jwt, { compId, seatId, version, holderType }) {
   return jwt.sign({ type: 'compjudge', compId, seatId, ver: version, holder: holderType }, secret(), { expiresIn: '12h' });
@@ -209,4 +218,4 @@ async function setManagers(db, { compId, staffIds, actor, lookupStaff }) {
   return { managers };
 }
 
-module.exports = { validateSeats, saveSeats, assignMember, issueCode, revokeSeat, loginMember, loginCode, verifyJudgeToken, signJudgeToken, submitJudgeResult, judgeData, setManagers, hashCode, normCode, CODE_LEN };
+module.exports = { validateSeats, saveSeats, assignMember, issueCode, revokeSeat, loginMember, mySeats, loginCode, verifyJudgeToken, signJudgeToken, submitJudgeResult, judgeData, setManagers, hashCode, normCode, CODE_LEN };

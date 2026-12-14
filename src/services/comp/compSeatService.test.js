@@ -129,3 +129,15 @@ test('裁判頁資料：只含被指派範圍，無個資；失效後拒絕', as
   await S.revokeSeat(db, { compId: 'c', seatId: 's1', actor });
   assert.equal(await code(S.judgeData(db, { claims })), 'SEAT_REVOKED');
 });
+
+test('我的席位：只列出自己持有的席位；賽事結束回空', async () => {
+  const db = mk();
+  await S.saveSeats(db, { compId: 'c', seats: [{ label: '裁判1', assignments: [A(1, 2)] }, { label: '裁判2', assignments: [A(3, 4)] }, { label: '裁判3', assignments: [] }], actor });
+  await S.assignMember(db, { compId: 'c', seatId: 's1', memberId: 'm1', actor, memberExists: async () => true });
+  await S.assignMember(db, { compId: 'c', seatId: 's2', memberId: 'm2', actor, memberExists: async () => true });
+  await S.issueCode(db, { compId: 'c', seatId: 's3', actor });
+  assert.deepEqual((await S.mySeats(db, { compId: 'c', memberId: 'm1' })).seats, [{ id: 's1', label: '裁判1' }]);
+  assert.deepEqual((await S.mySeats(db, { compId: 'c', memberId: 'zz' })).seats, []);
+  db.store.get('competitions/c').status = 'ended';
+  assert.deepEqual((await S.mySeats(db, { compId: 'c', memberId: 'm1' })).seats, []);
+});

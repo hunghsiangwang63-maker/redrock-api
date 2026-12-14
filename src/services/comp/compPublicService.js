@@ -17,6 +17,13 @@ async function listCompetitions(db) {
   });
 }
 
+// 即時版（有 onSnapshot 的資料庫）：讀記憶體即時快取；帶 since（上次拿到的版本）且沒有變動時只回 { v, unchanged:true }
+async function getCompetitionLive(db, id, since) {
+  const L = require('./compLiveCache'); const l = await L.getLive(db, id);
+  const p = l.payload(); if (!p) throw fail('COMP_NOT_FOUND', '找不到賽事');
+  if (since != null && Number(since) === p.v) return { v: p.v, unchanged: true };
+  return p;
+}
 async function getCompetition(db, id) {
   const first = await hit(`c:${id}`, TTL.live, () => load(db, id));
   if (first.competition.status === 'ended') return hit(`c:${id}:ended`, TTL.ended, () => Promise.resolve(first));
@@ -44,4 +51,4 @@ async function getSponsors(db, today) {
     return list.map(({ id, name, logo }) => ({ id, name, logo }));
   });
 }
-module.exports = { listCompetitions, getCompetition, getSponsors, clearCache };
+module.exports = { listCompetitions, getCompetition, getCompetitionLive, getSponsors, clearCache };

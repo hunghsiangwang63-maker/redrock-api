@@ -10,6 +10,7 @@ const R = require('../services/comp/compResultService');
 const T = require('../services/comp/compSeatService');
 const Ath = require('../services/comp/compAthleteService');
 const Cfg = require('../services/comp/compSettingsService');
+const Ext = require('../services/comp/compExtrasService');
 const multer = require('multer');
 const { readSheetRows } = require('../utils/xlsxReader');
 const sheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
@@ -112,6 +113,9 @@ const wrap = (fn, audit) => [requireMerged, authenticate, ...(audit ? [auditLog(
 
 router.put('/:id/settings', ...wrap((db, req) => Cfg.updateSettings(db, { compId: req.params.id, patch: req.body || {}, actor: actorOf(req) }), 'comp.settings'));
 router.put('/:id/categories', ...wrap((db, req) => Cfg.saveCategories(db, { compId: req.params.id, categories: (req.body || {}).categories, actor: actorOf(req) }), 'comp.categories'));
+
+router.put('/:id/schedule-events', ...wrap((db, req) => Ext.setScheduleEvents(db, { compId: req.params.id, events: (req.body || {}).events }), 'comp.schedule_events'));
+router.put('/:id/photos', ...wrap((db, req) => Ext.setPhotoAlbums(db, { compId: req.params.id, albums: (req.body || {}).albums }), 'comp.photos'));
 
 router.post('/:id/athletes', ...wrap((db, req) => Ath.addAthlete(db, { compId: req.params.id, ...(req.body || {}) }), 'comp.athlete_add'));
 router.put('/:id/athletes/:aid', ...wrap((db, req) => Ath.updateAthlete(db, { compId: req.params.id, athleteId: req.params.aid, patch: req.body || {} }), 'comp.athlete_update'));

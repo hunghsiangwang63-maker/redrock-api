@@ -14,6 +14,7 @@ function makeDb(seed = {}) {
   function applyUpdate(path, u) { const d = store.get(path); if (!d) throw new Error('NOT_FOUND ' + path); for (const [k, v] of Object.entries(u)) setPath(d, k, v); }
   const db = {
     collection: (n) => colRef(n), store,
+    batch() { const ops = []; return { set: (r, d) => ops.push([r.path, null, d]), update: (r, u) => ops.push([r.path, u]), delete: (r) => ops.push([r.path, null, undefined, true]), commit: async () => { ops.forEach(([p, u, d, del]) => (del ? store.delete(p) : u ? applyUpdate(p, u) : store.set(p, clone(d)))); } }; },
     async runTransaction(fn) {
       const writes = [];
       const tx = { get: (r) => r.get(), update: (r, u) => writes.push([r.path, u]), set: (r, d) => writes.push([r.path, null, d]), delete: (r) => writes.push([r.path, null, undefined, true]) };

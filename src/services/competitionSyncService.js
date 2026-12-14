@@ -15,6 +15,7 @@ const { getDb } = require('../config/firebase');
 const COMP_SCORING = 'competition_management_v2';
 const CAT_COLORS = ['#4e8ef7', '#f74e8e', '#2D7D46', '#854F0B', '#533AB7', '#0F6E56', '#A32D2D', '#B5762B'];
 
+const isMergedMode = () => require('./comp/compDb').isMerged();
 const isCompScoring = (competition) => competition && competition.scoringSystem === COMP_SCORING;
 
 const mapCategories = (competition) =>
@@ -55,6 +56,7 @@ const mapAthlete = (competition, registration) => {
 // 建立/更新計分系統的賽事文件；回傳 compDocId（呼叫端負責回存到 RedRock 賽事）
 const syncCompEvent = async (competition) => {
   if (!isCompScoring(competition)) return { status: 'skipped', reason: '非計分系統賽事' };
+  if (isMergedMode()) return require('./comp/compSyncMerged').syncCompEvent(require('./comp/compDb').getCompStore(), competition);
   const cdb = getCompDb();
   if (!cdb) return { status: 'skipped', reason: '計分系統未設定金鑰（COMP_FIREBASE_SA）' };
   const now = new Date();
@@ -84,6 +86,7 @@ const syncCompEvent = async (competition) => {
 // 需要 competition.compDocId；若尚未建賽事，呼叫端應先 syncCompEvent 並回存 compDocId。
 const syncCompAthlete = async (competition, registration) => {
   if (!isCompScoring(competition)) return { webhookStatus: 'skipped', webhookError: '非計分系統賽事' };
+  if (isMergedMode()) return require('./comp/compSyncMerged').syncCompAthlete(require('./comp/compDb').getCompStore(), competition, registration);
   const cdb = getCompDb();
   if (!cdb) return { webhookStatus: 'skipped', webhookError: '計分系統未設定金鑰（COMP_FIREBASE_SA）' };
   if (!competition.compDocId) return { webhookStatus: 'failed', webhookError: '計分系統賽事尚未建立（請先開始對接）' };
@@ -121,6 +124,7 @@ const syncCompAthlete = async (competition, registration) => {
 // 取代逐一 syncCompAthlete（16 位 → 32 次跨專案往返）造成的慢/timeout；保留既有 bib/order/round。
 const syncAllAthletes = async (competition, registrations) => {
   if (!isCompScoring(competition)) return { synced: 0, failed: 0, error: '非計分系統賽事' };
+  if (isMergedMode()) return require('./comp/compSyncMerged').syncAllAthletes(require('./comp/compDb').getCompStore(), competition, registrations);
   const cdb = getCompDb();
   if (!cdb) return { synced: 0, failed: registrations.length, error: '計分系統未設定金鑰（COMP_FIREBASE_SA）' };
   if (!competition.compDocId) return { synced: 0, failed: registrations.length, error: '計分系統賽事尚未建立' };
@@ -159,6 +163,7 @@ const syncAllAthletes = async (competition, registrations) => {
 // 取消/退賽 → 從計分系統名單移除該選手
 const removeCompAthlete = async (competition, registrationId) => {
   if (!isCompScoring(competition) || !competition.compDocId) return;
+  if (isMergedMode()) return require('./comp/compSyncMerged').removeCompAthlete(require('./comp/compDb').getCompStore(), competition, registrationId, admin.firestore.FieldValue);
   const cdb = getCompDb();
   if (!cdb) return;
   try {

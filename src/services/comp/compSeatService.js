@@ -167,17 +167,19 @@ async function submitJudgeResult(db, { claims, categoryId, round, routeIndex, at
     const as = await tx.get(cref.collection('athletes').doc(String(athleteId))); if (!as.exists) throw fail('ATHLETE_NOT_FOUND');
     const ath = as.data(); if (ath.categoryId !== categoryId || !(ath.participation && ath.participation[round])) throw fail('ATHLETE_NOT_IN_ROUND', '此選手不在這個組別／輪次');
     const target = { round, routeIndex, routeCount, athleteId };
-    const resRef = cref.collection('results').doc(round); const rs = await tx.get(resRef);
-    const cur = (rs.exists && rs.data().routes && rs.data().routes[routeIndex] && rs.data().routes[routeIndex][athleteId]) ?? null;
-    let body = payload;
+    const resRef = cref.collection('results').doc(round);
+    let body = payload; let cur = null;
     if (rc.mode === 'spider' && payload && typeof payload === 'object' && !Array.isArray(payload)) {
+      // Spider 要附加／復原上一次：必須在交易內讀出目前的嘗試陣列
+      const rs = await tx.get(resRef);
+      cur = (rs.exists && rs.data().routes && rs.data().routes[routeIndex] && rs.data().routes[routeIndex][athleteId]) ?? null;
       const arr = Array.isArray(cur) ? cur.slice() : [];
       if (payload.undoLast) arr.pop(); else if (typeof payload.append === 'number') arr.push(payload.append); else throw fail('INVALID_RESULT');
       body = arr;
     }
     const built = W.buildResult(rc.mode, target, body);
-    if (!rs.exists) tx.set(resRef, { routes: {} });
-    tx.update(resRef, { [built.path]: built.value });
+    // IFSC／Rumble 是整格覆寫，不需要先讀：用 set merge 只寫這一格（文件不存在也會建立），避免所有裁判在同一份成績文件上互相等待
+    tx.set(resRef, { routes: { [routeIndex]: { [athleteId]: built.value } } }, { merge: true });
     tx.set(cref.collection('audit').doc(`j${Date.now()}_${Math.random().toString(36).slice(2, 7)}`), { type: 'result.judge', at: new Date().toISOString(), seatId: seat.id, seatLabel: seat.label, holderType: claims.holder, categoryId, round, routeIndex, athleteId, before: cur, after: built.value });
     return { after: built.value };
   });

@@ -1,6 +1,6 @@
 // 測試用記憶體資料庫：支援 collection/doc/get/update（含欄位路徑）/set、runTransaction。僅供單元測試。
 const clone = (o) => JSON.parse(JSON.stringify(o));
-function setPath(obj, path, val) { const ks = path.split('.'); let o = obj; ks.slice(0, -1).forEach((k) => { o = (o[k] ||= {}); }); o[ks[ks.length - 1]] = val; }
+function setPath(obj, path, val) { const ks = path.split('.'); let o = obj; ks.slice(0, -1).forEach((k) => { o = (o[k] ||= {}); }); if (val === '__DEL__') delete o[ks[ks.length - 1]]; else o[ks[ks.length - 1]] = val; }
 function makeDb(seed = {}) {
   const store = new Map(Object.entries(clone(seed)));
   const ref = (path) => ({

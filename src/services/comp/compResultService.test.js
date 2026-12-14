@@ -36,7 +36,7 @@ test('更正成績：必填原因、寫稽核、舊值新值、最終名次標�
   // 清除
   const c = await R.correctResult(db, { ...base, payload: null, reason: '誤登記' });
   assert.equal(c.after, null);
-  assert.equal(db.store.get('competitions/c/results/Q').routes[0][ath.id], '__DEL__');
+  assert.equal(db.store.get('competitions/c/results/Q').routes[0][ath.id], undefined);
 });
 
 test('更正成績：錯誤情形', async () => {

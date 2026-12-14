@@ -8,6 +8,11 @@ const { requireMerged, getCompStore } = require('../services/comp/compDb');
 const S = require('../services/comp/compFinishService');
 const R = require('../services/comp/compResultService');
 const T = require('../services/comp/compSeatService');
+const Ath = require('../services/comp/compAthleteService');
+const Cfg = require('../services/comp/compSettingsService');
+const multer = require('multer');
+const { readSheetRows } = require('../utils/xlsxReader');
+const sheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
 
 const router = express.Router();
 const STATUS = { COMP_NOT_FOUND: 404, CATEGORY_NOT_FOUND: 404 };
@@ -99,6 +104,26 @@ router.delete('/:id/seats/:seatId/holder', requireMerged, authenticate, auditLog
 });
 router.put('/:id/managers', requireMerged, authenticate, auditLog('comp.managers_set'), async (req, res) => {
   try { const db = await guard(req, res); if (!db) return; res.json(await T.setManagers(db, { compId: req.params.id, staffIds: (req.body || {}).staffIds, actor: actorOf(req), lookupStaff })); } catch (e) { sendSeat(res, e); }
+});
+
+// ── 賽事設定、組別、選手 ──
+const FV = () => require('firebase-admin').firestore.FieldValue;
+const wrap = (fn, audit) => [requireMerged, authenticate, ...(audit ? [auditLog(audit)] : []), async (req, res) => { try { const db = await guard(req, res); if (!db) return; res.json(await fn(db, req)); } catch (e) { sendSeat(res, e); } }];
+
+router.put('/:id/settings', ...wrap((db, req) => Cfg.updateSettings(db, { compId: req.params.id, patch: req.body || {}, actor: actorOf(req) }), 'comp.settings'));
+router.put('/:id/categories', ...wrap((db, req) => Cfg.saveCategories(db, { compId: req.params.id, categories: (req.body || {}).categories, actor: actorOf(req) }), 'comp.categories'));
+
+router.post('/:id/athletes', ...wrap((db, req) => Ath.addAthlete(db, { compId: req.params.id, ...(req.body || {}) }), 'comp.athlete_add'));
+router.put('/:id/athletes/:aid', ...wrap((db, req) => Ath.updateAthlete(db, { compId: req.params.id, athleteId: req.params.aid, patch: req.body || {} }), 'comp.athlete_update'));
+router.delete('/:id/athletes/:aid', ...wrap((db, req) => Ath.removeAthlete(db, { compId: req.params.id, athleteId: req.params.aid, round: req.query.round || undefined, FieldValue: FV() }), 'comp.athlete_remove'));
+router.post('/:id/athletes-order', ...wrap((db, req) => Ath.reorder(db, { compId: req.params.id, mode: (req.body || {}).mode }), 'comp.athlete_order'));
+router.post('/:id/athletes-import', requireMerged, authenticate, auditLog('comp.athlete_import'), sheetUpload.single('file'), async (req, res) => {
+  try {
+    const db = await guard(req, res); if (!db) return;
+    if (!req.file) return res.status(400).json({ error: 'NO_FILE', message: '請選擇檔案' });
+    const { rows } = await readSheetRows(req.file.buffer, { filename: req.file.originalname, maxRows: 600 });
+    res.json(await Ath.importAthletes(db, { compId: req.params.id, rows }));
+  } catch (e) { sendSeat(res, e); }
 });
 
 module.exports = router;

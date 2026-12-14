@@ -6,7 +6,7 @@ const { blockOtherGym } = require('../utils/gymScope');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const { v4: uuidv4 } = require('uuid');
-const { authenticate, authenticateAny, checkPermission , requireManagerOrStation, requireManager } = require('../middleware/auth');
+const { authenticate, authenticateAny, authenticateMember, checkPermission , requireManagerOrStation, requireManager } = require('../middleware/auth');
 const { checkMemberOwnership } = require('../utils/memberOwnership');
 const { getDb, COLLECTIONS } = require('../config/firebase');
 const competitionService = require('../services/competitionService');
@@ -194,6 +194,12 @@ router.get('/', authenticateAny, async (req, res) => {
 });
 
 // ── GET /competitions/:id - 賽事詳情 ───────────────────────────────
+// ── GET /competitions/my-albums - 會員（含名下子會員）近期報名賽事的相簿連結（首頁「新相簿」提示用；必須在 /:id 之前）──
+router.get('/my-albums', authenticateMember, async (req, res) => {
+  try { res.json({ albums: await require('../services/competitionAlbumService').myAlbums(getDb(), { memberId: req.member.id }) }); }
+  catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
+});
+
 router.get('/:id', authenticateAny, async (req, res) => {
   try {
     const competition = await competitionService.getCompetition(req.params.id);

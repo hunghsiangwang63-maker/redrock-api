@@ -85,3 +85,6 @@ service cloud.firestore {
 ## 8. 切換時要一併處理的舊專案連線點（盤點，2026-12-14）
 `COMP_DB_MODE=merged` 目前已涵蓋：報名同步（competitionSyncService 四個函式）、拉取最終名次、贊助商管理（competitions.js 的 sponsors 路由）。**仍連著舊專案、切換前必須改的**：`competitions.js`（約 305、1540 行：讀賽事結束／計分狀態）、`competitionInsuranceRosterService.js`（保險名冊讀賽事）、`compAuthService.js`（員工 SSO 簽發舊計分系統 token，新版改用員工端登入、此檔可停用）、`compBackupService.js`（舊專案備份；新庫已有排程備份，賽事日手動匯出需改指新庫）、`competitionSyncService.js` 內的 `autoEnableScoringSweep`（約 240 行，賽前自動開啟計分，需改寫成更新新庫的 `scoringOpen`）。
 Excel 匯出：觀眾端與管理端共用 `GET /comp-public/:id/export/{results|order|order-one}`（引擎產生內容，與舊系統逐表逐格比對一致；「性別」欄在去識別化測資因各輪隨機值而略過比對）。贊助商：`GET /comp-public/sponsors`，遷移用 `scripts/migrateComp.js --sponsors`。
+
+## 9. 五處連線點切換改造完成（2026-12-14，分支 comp-merge `0452519`）
+全部以 `COMP_DB_MODE` 判斷，**舊模式（預設）行為與改前相同**（各有測試）：①報名名單／報到掃描背號對照、②保險名冊背號（共用 `compBibLookup.js`，舊模式讀舊專案 athletes map、新模式讀新庫 athletes 子集合）③賽前 10 分鐘自動開計分（`enableScoringIfNeeded`：舊模式 ended／scoringEnabled，新模式 status／scoringOpen）④舊專案備份鏡射（新模式略過，新庫有自己的每日／每週備份與 PITR）⑤舊計分登入橋接（新模式 `/comp-auth/login`、`/sso` 回 410，`GET /comp-auth/mode` 回報模式；員工端「進入賽事計分系統」按鈕依模式改進 `/staff/comp-scoring`）。新增管理端賽事清單 `GET /comp`（總管理者／館長看全部，其他員工只看被指派的）。**切換日程**：合併部署（行為不變）→ 量速度 → 影子比對與遷移 → 測試賽事走一輪 → 才把 `COMP_DB_MODE` 改成 `merged`。

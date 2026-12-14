@@ -1084,13 +1084,19 @@ const sweepExpiredCompetitionPayments = async () => {
 // ── 賽前通知：櫃檯編輯草稿後手動發送給該賽事目前有效（非取消）報名者 ────────
 // 取得參賽者 email 清單（去重；沿用既有 email 欄位，缺欄位才退回查會員資料，與
 // sweepExpiredCompetitionPayments 同一套 fallback）。
-const getParticipantEmails = async (competitionId) => {
+// Firestore Timestamp（原生實例／JSON-wire 的 {_seconds}）統一換算毫秒
+const _tsMs = (v) => { if (!v) return 0; if (typeof v.toMillis === 'function') return v.toMillis(); const sec = v._seconds ?? v.seconds; return sec ? sec * 1000 : 0; };
+// sinceDate：選填——只回傳「報名時間晚於此時間點」的人（賽前通知的「只寄新報名」，sinceDate 通常帶賽事上次通知時間 lastNoticeSentAt；
+// 報名沒有 registeredAt 的舊資料視為更早、會被排除）
+const getParticipantEmails = async (competitionId, { sinceDate } = {}) => {
   const db = getDb();
+  const sinceMs = sinceDate ? _tsMs(sinceDate) : 0;
   const regs = await getCompetitionRegistrations(competitionId);
   const seen = new Set();
   const list = [];
   for (const r of regs) {
     if (r.status === 'cancelled') continue;
+    if (sinceMs && _tsMs(r.registeredAt) <= sinceMs) continue;
     let email = r.email;
     if (!email && r.memberId) {
       try { const m = await db.collection('members').doc(r.memberId).get(); email = m.exists ? m.data().email : null; } catch (e) {}
@@ -1106,7 +1112,7 @@ const getParticipantEmails = async (competitionId) => {
 // BCC 分批寄送：避免單次收件人過多（Resend 對單次請求收件人數有上限，保守抓 40）；
 // 用 BCC 而非 to，讓參賽者彼此看不到對方信箱（比照一般群發公告的隱私處理）。
 const NOTICE_BCC_BATCH_SIZE = 40;
-const sendCompetitionNotice = async ({ competitionId, subject, html, staffId, staffName }) => {
+const sendCompetitionNotice = async ({ competitionId, subject, html, staffId, staffName, onlyNew }) => {
   const db = getDb();
   const compRef = db.collection(COLLECTIONS.COMPETITIONS).doc(competitionId);
   const compDoc = await compRef.get();
@@ -1115,8 +1121,14 @@ const sendCompetitionNotice = async ({ competitionId, subject, html, staffId, st
   if (!subject || !String(subject).trim()) throw { code: 'MISSING_SUBJECT', message: '請填寫信件主旨' };
   if (!html || !String(html).trim()) throw { code: 'MISSING_BODY', message: '請填寫信件內容' };
 
-  const list = await getParticipantEmails(competitionId);
-  if (!list.length) throw { code: 'NO_RECIPIENTS', message: '目前沒有可寄送的參賽者信箱（報名可能都還未填 email 或皆已取消）' };
+  // onlyNew：以此賽事上次成功發送的時間點為基準，只寄給那之後才報名的人；從未發送過則沒有「舊／新」可分，視同全寄
+  const sinceDate = onlyNew ? (comp.lastNoticeSentAt || null) : null;
+  const list = await getParticipantEmails(competitionId, { sinceDate });
+  if (!list.length) {
+    throw sinceDate
+      ? { code: 'NO_RECIPIENTS', message: '目前沒有「上次通知後新報名」的參賽者可寄送' }
+      : { code: 'NO_RECIPIENTS', message: '目前沒有可寄送的參賽者信箱（報名可能都還未填 email 或皆已取消）' };
+  }
 
   // 自寄信箱用該館 gyms.email（比照既有試上取消通知的 cc 慣例）；查無則退回系統預設寄件位址。
   let selfTo = process.env.FROM_EMAIL || 'noreply@redrocktaiwan.com';

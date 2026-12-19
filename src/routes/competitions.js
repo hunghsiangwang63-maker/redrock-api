@@ -354,8 +354,11 @@ router.post('/:id/pull-results', authenticate, checkPermission('competitions.man
 // ── GET /competitions/:id/participant-emails - 賽前通知用：目前有效報名者 email 清單 ──
 router.get('/:id/participant-emails', authenticate, checkPermission('competitions.manage'), async (req, res) => {
   try {
-    const list = await competitionService.getParticipantEmails(req.params.id);
-    res.json({ recipients: list, count: list.length });
+    // ?onlyNew=1 → 只預覽「上次通知後才報名」的名單（無上次通知紀錄則等同全部）
+    let sinceDate = null;
+    if (req.query.onlyNew === '1') { const doc = await getDb().collection(COLLECTIONS.COMPETITIONS).doc(req.params.id).get(); sinceDate = doc.exists ? (doc.data().lastNoticeSentAt || null) : null; }
+    const list = await competitionService.getParticipantEmails(req.params.id, { sinceDate });
+    res.json({ recipients: list, count: list.length, onlyNew: !!sinceDate });
   } catch (err) {
     if (err.code) return res.status(400).json(err);
     res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
@@ -365,9 +368,9 @@ router.get('/:id/participant-emails', authenticate, checkPermission('competition
 // ── POST /competitions/:id/send-notice - 賽前通知：櫃檯編輯草稿後發送給全部有效報名者（BCC）──
 router.post('/:id/send-notice', authenticate, checkPermission('competitions.manage'), async (req, res) => {
   try {
-    const { subject, body } = req.body;
+    const { subject, body, onlyNew } = req.body;
     const result = await competitionService.sendCompetitionNotice({
-      competitionId: req.params.id, subject, html: body,
+      competitionId: req.params.id, subject, html: body, onlyNew: !!onlyNew,
       staffId: req.staff.id, staffName: req.staff.name,
     });
     res.json({ ...result, message: `已寄出給 ${result.recipientCount} 位參賽者` });
@@ -947,7 +950,7 @@ router.post('/registrations/:regId/confirm-payment',
           typeLabel: '比賽', itemName: comp2.name || reg.competitionName || '比賽', gymId: comp2.gymId, massage: false,
         });
       } catch (e) { console.error('[Email] 比賽確認通知', e.message); }
-      res.json({ success: true, message: '已確認收款' });
+      res.json({ success: true, message: '已確認收款', warning: competitionService.memberPaidMismatch(reg) });
     } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
   }
 );

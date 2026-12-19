@@ -285,6 +285,21 @@ router.post('/print-record', authenticate, requireManagerOrStation, async (req, 
       });
     }
 
+    // 比賽報名費：發票金額被人工改過 → 以「最後調整的金額」為準（使用者 2026-12-19 指示）：
+    // 報名的實收覆寫金額（receivedAmountOverride）與該筆營收交易都跟著改，之後重開發票預填、記帳、報表才不會又回到舊金額。
+    if (isAmountModified && sourceType === 'competition' && refId && validity.valid && Number(amt) > 0) {
+      try {
+        const regRef = db.collection('competitionRegistrations').doc(refId);
+        await regRef.update({ receivedAmountOverride: Number(amt), receivedAmountEditedBy: req.staff?.id || null, receivedAmountEditedAt: now, updatedAt: now });
+        const txs = (await db.collection('transactions').where('relatedId', '==', refId).get()).docs
+          .filter(d => d.data().type === 'competition' && Number(d.data().totalAmount) > 0);
+        if (txs.length === 1 && Number(txs[0].data().totalAmount) !== Number(amt)) {
+          await txs[0].ref.update({ totalAmount: Number(amt), correctedFrom: txs[0].data().totalAmount,
+            correctionNote: `${now.toISOString().slice(0, 10)} 依發票最後調整金額更正（${record.invoiceNo}）`, updatedAt: now });
+        }
+      } catch (e) { console.error('比賽發票金額調整同步失敗', e.message); }
+    }
+
     // 「手動開立發票（無來源）」沒有任何既有訂單/收款流程會把這筆錢記進當日結帳——五個既有流程
     // （入場/課程/比賽/租借/POS）本身各自的收款確認就會記帳，發票號碼是唯一連結（2026-08-12 案例：
     // 兩張無來源發票印出後完全沒進結帳資訊，事後才發現）。

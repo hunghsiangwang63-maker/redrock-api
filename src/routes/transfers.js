@@ -352,6 +352,8 @@ router.put('/:id/confirm', authenticate, async (req, res) => {
       } else if (t.orderType === 'competition' && t.refId) {
         await db.collection('competitionRegistrations').doc(t.refId).update({
           paymentStatus: 'confirmed', ...clearReject, ...noteUpdate, ...pmUpdate, paidAt: now, paidConfirmedBy: by, paidConfirmedByName: byName, updatedAt: now,
+          // 店員在確認畫面填的實際收款金額存成「店員核對金額」，記營收與開發票都以它為準（不信會員自填的匯款金額）
+          ...(req.body.confirmedAmount != null && req.body.confirmedAmount !== '' ? { paidAmount: Number(req.body.confirmedAmount) } : {}),
         });
         // 記比賽營收（預收，認列在比賽前一天）；helper 冪等
         try { await require('../services/competitionService').recordCompetitionRevenue({ db, regId: t.refId, sign: 1, staffId: by, staffName: byName }); }

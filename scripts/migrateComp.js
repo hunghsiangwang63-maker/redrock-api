@@ -12,6 +12,7 @@ const args = process.argv.slice(2); const has = (f) => args.includes(f); const v
 
 (async () => {
   const { getCompDb } = require('../src/config/compFirebase');
+  require('../src/config/firebase').initFirebase();   // 寫入新資料庫（主專案 comp 具名庫）需要預設 app
   const E = await import('../src/comp-engine/index.js'); const { toNew } = await import('../src/comp-engine/toNew.js');
   const db = getCompDb(); if (!db) { console.error('沒有 COMP_FIREBASE_SA'); process.exit(1); }
   const only = val('--only'); const out = val('--out');

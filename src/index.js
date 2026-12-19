@@ -188,6 +188,10 @@ app.use('/rentals', require('./routes/rentals'));
 app.use('/pending-tasks', require('./routes/pendingTasks'));
 app.use('/member-inquiries', require('./routes/memberInquiries'));
 app.use('/comp-auth', require('./routes/compAuth'));
+// 計分系統併入（2026-12）：COMP_DB_MODE 未設定＝legacy，下列三個路由一律回 503，不影響舊流程；設成 merged 才啟用
+app.use('/comp', require('./routes/compAdmin'));
+app.use('/comp-judge', require('./routes/compJudge'));
+app.use('/comp-public', require('./routes/compPublic'));
 app.use('/experience-bookings', require('./routes/experienceBookings'));
 app.use('/staff-entry', require('./routes/staffEntry'));
 app.use('/simulate', require('./routes/simulateRegistration'));

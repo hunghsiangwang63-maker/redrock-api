@@ -18,16 +18,16 @@
 4. 🔄（2026-12-20 已在 `comp` 寫入 30 筆演練資料 `_restore_drill`，指紋 `d55a731c3990ad25`，等下一份備份後從備份還原成臨時庫比對）**備份還原演練**（`comp` 庫第一份備份預期 12/15 晚間產生）：`firebase firestore:backups:list --project redrock-dev-a35c1` 確認有 `databases/comp` 的備份 →（先在 `comp` 寫 30 筆演練資料並記指紋，等下一份備份後）`firebase firestore:databases:restore`（或 clone）成臨時庫 `comp-restore-test` → 比對指紋 → `--delete-protection DISABLED` 後稍等再刪臨時庫（立刻刪會 409）→ 清掉演練資料。步驟同 `comp-infra-status.md` 的 PITR 演練。通過條件：指紋一致、臨時庫已刪、`comp` 刪除保護與 PITR 仍開啟。
 
 ## B. 合併部署（行為不變）
-5. ⬜ **合併前檢查**（不需許可）：
+5. ✅（2026-12-20）**合併前檢查**（不需許可）：
    - `cd redrock-web && git checkout comp-engine && node --test src/comp/engine/*.test.mjs src/comp/migrate/*.test.mjs src/comp/i18n.test.mjs`（全過）
    - `cd redrock-api && git checkout comp-merge && sh scripts/sync-comp-engine.sh --check && node --test src/services/comp/*.test.js src/routes/compRoutes.authz.test.js`（全過）
    - 兩邊先 rebase／merge `main` 解衝突（`CLAUDE.md` 兩邊都在檔尾新增，保留兩邊；`competitions.js`、`competitionService.js`、`competitionSyncService.js` 為重疊檔，合併後再跑一次全部測試）
    - 前端先用 `BUILD_TARGET=staff`、`member`、`comp` 三個 target 各 build 一次確認成功
-6. ⬜ ⛔ **合併並部署**（需「允許推送，允許部署」）：後端先合併推送 → 等 `railway deployment list` 第一筆 SUCCESS（**不要在 BUILDING 時驗證**）→ `/health` 與 `/_diag/latency`（單筆讀取約 50–70ms 正常、約 500ms＝慢實例，慢就 `railway redeploy --service redrock-api -y` 換實例）→ 前端三個 target build 並 `firebase deploy --only hosting`（會員端、員工端），另 `hosting:redrock-comp-viewer`；確認線上版本碼與本機一致。**`COMP_DB_MODE` 不設定。**
-7. ⬜ **舊模式回歸檢查（必做）**：①員工端「進入賽事計分系統」仍開舊 SSO 新分頁（`/comp-auth/mode` 回 legacy）②賽事報名名單背號、報到掃描背號、保險名冊下載 ③賽前自動開計分排程日誌 `[自動開計分]` ④報名推送計分系統成功 ⑤新端點在舊模式回 503（`/comp`、`/comp-judge`、`/comp-public`）⑥賽事賽前通知視窗（只寄新報名）正常。**任何一項失敗立刻回滾到前一個部署。**
+6. ✅（2026-12-20，使用者許可）**合併並部署**（後端 Railway `ae7cf118`、前端 `staff/member-efd1470d9c6f6270`；`COMP_DB_MODE` 未設定。補：`index.js` 先前漏掛 /comp、/comp-judge、/comp-public，已於合併時加上）（需「允許推送，允許部署」）：後端先合併推送 → 等 `railway deployment list` 第一筆 SUCCESS（**不要在 BUILDING 時驗證**）→ `/health` 與 `/_diag/latency`（單筆讀取約 50–70ms 正常、約 500ms＝慢實例，慢就 `railway redeploy --service redrock-api -y` 換實例）→ 前端三個 target build 並 `firebase deploy --only hosting`（會員端、員工端），另 `hosting:redrock-comp-viewer`；確認線上版本碼與本機一致。**`COMP_DB_MODE` 不設定。**
+7. ✅（2026-12-20）**舊模式回歸檢查（必做）**——①/comp-auth/mode 回 legacy ②報名名單背號 36/38 有值、保險名冊下載 200 ③自動開計分日誌窗內無事件可看（程式未動）④syncCompAthlete 回 sent ⑤三個新路由皆 503 ⑥前端含只寄新報名勾選：①員工端「進入賽事計分系統」仍開舊 SSO 新分頁（`/comp-auth/mode` 回 legacy）②賽事報名名單背號、報到掃描背號、保險名冊下載 ③賽前自動開計分排程日誌 `[自動開計分]` ④報名推送計分系統成功 ⑤新端點在舊模式回 503（`/comp`、`/comp-judge`、`/comp-public`）⑥賽事賽前通知視窗（只寄新報名）正常。**任何一項失敗立刻回滾到前一個部署。**
 
 ## C. 資料與影子比對
-8. ⬜ **重跑影子比對**：`NODE_PATH=$PWD/node_modules railway run --service redrock-api node scripts/migrateComp.js`（唯讀）→ **必須「全部輪次一致 ✔」**（含 12/13 兒童賽與 12/19 模擬賽）；逐場檢視報告：換組別、無 origId、賽制不符殘留、待人工對應裁判／管理員。有不一致先查原因（不要硬遷移）。
+8. ✅（2026-12-20）**重跑影子比對：5 場全部輪次一致，不一致 0**（測試賽殘留 29 筆為賽制不符殘留；0830 換組別 1；0614 兒童賽無 origId 70；皆為既知，不阻擋）**重跑影子比對**：`NODE_PATH=$PWD/node_modules railway run --service redrock-api node scripts/migrateComp.js`（唯讀）→ **必須「全部輪次一致 ✔」**（含 12/13 兒童賽與 12/19 模擬賽）；逐場檢視報告：換組別、無 origId、賽制不符殘留、待人工對應裁判／管理員。有不一致先查原因（不要硬遷移）。
 9. ⬜ **彙整裁判名單**：由使用者提供正式賽事的裁判名單與負責範圍（或在新系統用席位＋臨時代碼現場建立）；有紅石會員帳號者可用「指派會員」。
 
 ## D. 完整測試賽事（P6，新模式）

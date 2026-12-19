@@ -8,7 +8,7 @@ const X = require('../services/comp/compExportService');
 const router = express.Router();
 const L = require('../services/comp/compLiveCache');
 // 現場常多人共用同一個場館 Wi-Fi（同一個對外 IP），成績表讀的是記憶體快取、成本很低，所以這條限流放寬
-const liveLimiter = rateLimit({ windowMs: 60 * 1000, max: 6000, standardHeaders: true, legacyHeaders: false, message: { error: 'RATE_LIMITED', message: '請求過於頻繁，請稍後再試' } });
+const liveLimiter = rateLimit({ windowMs: 60 * 1000, max: 30000, standardHeaders: true, legacyHeaders: false, message: { error: 'RATE_LIMITED', message: '請求過於頻繁，請稍後再試' } });
 const limiter = rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false, message: { error: 'RATE_LIMITED', message: '請求過於頻繁，請稍後再試' } });
 const send = (res, e) => (e && e.code === 'COMP_NOT_FOUND' ? res.status(404).json({ error: e.code, message: e.message }) : (console.error('[compPublic]', e), res.status(500).json({ error: 'SERVER_ERROR', message: '伺服器錯誤' })));
 

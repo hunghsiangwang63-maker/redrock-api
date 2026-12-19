@@ -15,6 +15,7 @@ const send = (res, e) => {
   console.error('[compJudge]', e); return res.status(500).json({ error: 'SERVER_ERROR', message: '伺服器錯誤' });
 };
 // 代碼猜測限流：每個 IP 每 15 分鐘 20 次
+const resultLimiter = rateLimit({ windowMs: 60 * 1000, max: 6000, standardHeaders: true, legacyHeaders: false, message: { error: 'RATE_LIMITED', message: '請求過於頻繁，請稍後再試' } });
 const codeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, message: { error: 'RATE_LIMITED', message: '嘗試次數過多，請稍後再試' } });
 
 router.post('/:id/login-code', requireMerged, codeLimiter, async (req, res) => {
@@ -37,7 +38,7 @@ router.get('/:id/data', requireMerged, async (req, res) => {
 });
 
 // 送出成績（裁判憑證在 Authorization: Bearer）
-router.put('/:id/result', requireMerged, async (req, res) => {
+router.put('/:id/result', requireMerged, resultLimiter, async (req, res) => {
   try {
     const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     const claims = T.verifyJudgeToken(jwt, token);

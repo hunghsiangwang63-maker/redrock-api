@@ -83,6 +83,9 @@ const forgotLimiter = rateLimit({
 //   （50 人同時產 QR ≈ 1000 req/min）→ 設 1200/min，正常尖峰不會踩到、單機 flood 仍被擋。
 const globalLimiter = rateLimit({
   windowMs: 60 * 1000, max: 1200,
+  // 計分系統觀眾與裁判在場館共用同一個對外 IP（場館 WiFi），觀眾每次更新都會重新讀資料；
+  // 這兩組路由改由各自的限流器管理（見 routes/compPublic.js、compJudge.js），不計入全域 1200 次/分（2026-12-20 端到端測試 50 位觀眾時實測會連裁判一起被擋）
+  skip: (req) => /^\/(comp-public|comp-judge)(\/|$)/.test(req.path),
   standardHeaders: true, legacyHeaders: false,
   message: { error: 'TOO_MANY_REQUESTS', message: '請求過於頻繁，請稍後再試' },
 });

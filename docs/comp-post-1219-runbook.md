@@ -15,7 +15,7 @@
 1. ✅（2026-12-20）**匯出模擬賽資料備份**（5 場全數匯出，含完整賽事與成績，存本機 `work/comp-1219-backup/`，檔案權限 600）（舊系統）：賽事資料與成績 JSON 存到受控資料夾（不含個資），做法同賽前一晚的匯出。
 2. ✅（2026-12-20，兩場已清：裁判 Email、密碼雜湊、單場管理員 Email 皆移除，公開 REST 讀取殘留 0；姓名與組別保留）**清除舊計分系統個資殘留**（記憶 `comp-pii-followup`）：「2026 系統測試」`9AEbpHbEBX0EoobbOSkW` 與「20261219 攀岩隊模擬賽」`tsXTMLmX11IDGEJKupeT` 兩場的 `judgeAccounts`／`judgeRoster` 密碼雜湊、裁判 Email、`subAdmins` Email。先備份再清（用 `railway run --service redrock-api node` 帶 `COMP_FIREBASE_SA`，欄位路徑 `update`，**不要整份覆寫**）；清完用不帶憑證的 REST 讀取確認殘留為 0。
 3. ⬜ **12/13 兒童賽賽後待辦**（與新系統無關但同時處理）：①榮譽參賽者目前只在隊伍欄標註，不影響名次——新系統已處理；舊系統不改 ②決賽出場序同分規則在新引擎已是「依名次分組」，舊系統不再改。
-4. 🔄（2026-12-20 已在 `comp` 寫入 30 筆演練資料 `_restore_drill`，指紋 `d55a731c3990ad25`，等下一份備份後從備份還原成臨時庫比對）**備份還原演練**（`comp` 庫第一份備份預期 12/15 晚間產生）：`firebase firestore:backups:list --project redrock-dev-a35c1` 確認有 `databases/comp` 的備份 →（先在 `comp` 寫 30 筆演練資料並記指紋，等下一份備份後）`firebase firestore:databases:restore`（或 clone）成臨時庫 `comp-restore-test` → 比對指紋 → `--delete-protection DISABLED` 後稍等再刪臨時庫（立刻刪會 409）→ 清掉演練資料。步驟同 `comp-infra-status.md` 的 PITR 演練。通過條件：指紋一致、臨時庫已刪、`comp` 刪除保護與 PITR 仍開啟。
+4. ✅（2026-12-20 完成：從 `comp` 的 12/19 18:00 UTC 備份還原成臨時庫，30 筆演練資料指紋 `d55a731c3990ad25` 一致，12/13 兒童賽 45 位選手、688 格成績、15 筆贊助商與正式庫相同；臨時庫已刪除、演練資料已清，`comp` 刪除保護與版本保留 7 天維持）**備份還原演練**（`comp` 庫第一份備份預期 12/15 晚間產生）：`firebase firestore:backups:list --project redrock-dev-a35c1` 確認有 `databases/comp` 的備份 →（先在 `comp` 寫 30 筆演練資料並記指紋，等下一份備份後）`firebase firestore:databases:restore`（或 clone）成臨時庫 `comp-restore-test` → 比對指紋 → `--delete-protection DISABLED` 後稍等再刪臨時庫（立刻刪會 409）→ 清掉演練資料。步驟同 `comp-infra-status.md` 的 PITR 演練。通過條件：指紋一致、臨時庫已刪、`comp` 刪除保護與 PITR 仍開啟。
 
 ## B. 合併部署（行為不變）
 5. ✅（2026-12-20）**合併前檢查**（不需許可）：

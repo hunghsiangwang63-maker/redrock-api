@@ -948,7 +948,7 @@ router.post('/registrations/:regId/confirm-payment',
           typeLabel: '比賽', itemName: comp2.name || reg.competitionName || '比賽', gymId: comp2.gymId, massage: false,
         });
       } catch (e) { console.error('[Email] 比賽確認通知', e.message); }
-      res.json({ success: true, message: '已確認收款' });
+      res.json({ success: true, message: '已確認收款', warning: competitionService.memberPaidMismatch(reg) });
     } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
   }
 );

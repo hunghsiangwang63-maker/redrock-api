@@ -996,8 +996,18 @@ const getMemberRegistrations = async (memberId) => {
 // 保費不算館內收入（比照體驗課程「保險不開發票」），供開立發票與記帳（結帳）共用同一套金額。
 const computeNetReceivedAmount = (reg) => {
   if (reg.receivedAmountOverride != null) return Number(reg.receivedAmountOverride);
-  const gross = reg.paidAmount ?? reg.memberPaidAmount ?? reg.registrationFee ?? 0;
+  // 2026-12-19：不再採用會員自填的匯款金額（memberPaidAmount）——洪紹文把 100 打成 1000，發票與營收都被帶成 1000。
+  // 以「店員核對金額（paidAmount）」為準，沒有就用報名費；會員自報只供對帳參考（見 memberPaidMismatch）。
+  const gross = reg.paidAmount ?? reg.registrationFee ?? 0;
   return Math.max(0, gross - (reg.insuranceFee || 0));
+};
+
+// 會員自填匯款金額與報名費不同（且店員尚未核對金額）→ 回傳提醒文字，供確認收款畫面／回應提示；否則 null。
+const memberPaidMismatch = (reg) => {
+  if (reg.memberPaidAmount == null || reg.paidAmount != null) return null;
+  const fee = Number(reg.registrationFee) || 0;
+  return Number(reg.memberPaidAmount) !== fee
+    ? `會員自填匯款金額 NT$${reg.memberPaidAmount} 與報名費 NT$${fee} 不同，系統以報名費記帳與開發票；請核對實際入帳金額` : null;
 };
 
 // 比賽營收記帳（認列在「比賽前一天」＝eventDate−1）。收款冪等（revenueRecorded），退費記負向。
@@ -1189,7 +1199,7 @@ module.exports = {
   registerForCompetition, signParentCompetitionWaiver, pickAvailableMakeupRight, releaseMakeupRightForRegistration,
   sendWebhook, retryWebhook, promoteNextWaitlist, startScoringSync, syncFinalResults,
   getCompetitionRegistrations, getMemberRegistrations,
-  recordCompetitionRevenue, computeNetReceivedAmount,
+  recordCompetitionRevenue, computeNetReceivedAmount, memberPaidMismatch,
   computeCompetitionAgeInfo, computeCompetitionFee, isCurrentCourseStudent, computeCompetitionRefundPolicy,
   getParticipantEmails, sendCompetitionNotice,
   REGISTRATION_LIST_FIELDS,

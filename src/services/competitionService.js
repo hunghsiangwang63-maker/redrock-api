@@ -280,7 +280,24 @@ const createCompetition = async ({ name, description, gymId, registrationStart, 
     createdBy: staffId, createdAt: now, updatedAt: now,
   };
   await db.collection(COLLECTIONS.COMPETITIONS).doc(id).set(competition);
+  if (competition.status === 'open') competition.autoScoringSync = await maybeAutoStartScoring(competition);
   return competition;
+};
+
+// 開放報名時自動對接（2026-12-20）：賽事狀態變成 open、計分系統為 V2 且尚未對接 → 自動建立計分系統賽事並啟用同步。
+// 失敗不影響賽事本身，錯誤記在賽事文件 autoScoringSyncError，員工端仍可手動按「開始與計分系統對接」重試。
+const maybeAutoStartScoring = async (competition) => {
+  try {
+    if (!competition || competition.status !== 'open' || competition.scoringSystem !== 'competition_management_v2' || competition.scoringSyncEnabled) return null;
+    const r = await startScoringSync(competition.id);
+    await getDb().collection(COLLECTIONS.COMPETITIONS).doc(competition.id).update({ autoScoringSyncAt: new Date(), autoScoringSyncError: null });
+    return { ok: true, ...r };
+  } catch (e) {
+    const msg = (e && (e.message || e.code)) || String(e);
+    console.error('[計分系統] 開放報名自動對接失敗', competition && competition.id, msg);
+    try { await getDb().collection(COLLECTIONS.COMPETITIONS).doc(competition.id).update({ autoScoringSyncError: String(msg).slice(0, 200), autoScoringSyncAt: new Date() }); } catch (e2) { /* 略過 */ }
+    return { ok: false, error: msg };
+  }
 };
 
 // 管理員手動「開始與計分系統對接」：建/取得計分系統賽事 + 啟用同步 + 把目前所有正取名單推過去
@@ -379,6 +396,9 @@ const updateCompetition = async (competitionId, updates) => {
     try { const { syncCompEvent } = require('./competitionSyncService'); await syncCompEvent(merged); }
     catch (e) { console.error('[計分系統] 更新賽事名失敗', e.message); }
   }
+
+  // 狀態改為開放報名 → 自動與新計分系統對接（已對接者略過）
+  if (updates.status === 'open') merged.autoScoringSync = await maybeAutoStartScoring(merged);
 
   // 組別參賽名額增加 → 依候補順位自動遞補為正取（每個組別各自獨立比對新舊 maxParticipants；
   // 名額減少不處理，不會自動取消任何已正取的人）。promoteNextWaitlist 每次只補一位，

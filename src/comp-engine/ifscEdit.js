@@ -44,6 +44,19 @@ export function toggleTop(l) {
   return loc;
 }
 
+/**
+ * 「Zone 後再試一次 Top」：已拿 Zone、尚未 Top 時，這次攻頂記在「下一次嘗試」。
+ * Top 嘗試 ＝ Zone 嘗試 ＋ Zone 後失敗次數 ＋ 1（與 toggleTop 有失敗次數時同一公式，只是沒有失敗也 +1）。
+ * 例：第 5 次 Zone、第 6 次 Top → 按一次即得 Top 嘗試 6。不在 Zone 狀態或已 Top 時不動。
+ */
+export function topAfterZoneRetry(l) {
+  const loc = { ...l };
+  if (!loc.zone || loc.top) return loc;
+  loc.topAttempts = Math.max(loc.topAttempts || 1, loc.zoneAttempts + (loc.fails || 0) + 1);
+  loc.fails = 0; loc.top = true;
+  return loc;
+}
+
 /** 「已嘗試（沒拿到成績）」：只在未過 Zone 時可切換。 */
 export function toggleTried(l) {
   const loc = { ...l };

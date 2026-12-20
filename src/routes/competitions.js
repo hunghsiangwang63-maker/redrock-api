@@ -661,6 +661,7 @@ router.get('/waiver/parent/:token', async (req, res) => {
       memberName: registration.memberName,
       competitionName: registration.competitionName,
       waiverContent: competition.waiverContent,
+      hasInsurance: competition.hasInsurance !== false,
     });
   } catch (err) {
     res.status(500).json({ error: 'SERVER_ERROR', message: err.message });

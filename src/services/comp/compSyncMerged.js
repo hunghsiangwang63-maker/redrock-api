@@ -27,7 +27,7 @@ function mapAthleteNew(competition, reg) {
 
 async function syncCompEvent(store, competition) {
   if (competition.compDocId) {
-    await compRef(store, competition.compDocId).update({ 'meta.name': competition.name, 'meta.redrockCompId': competition.id });
+    await compRef(store, competition.compDocId).update({ 'meta.name': competition.name, 'meta.redrockCompId': competition.id, ...(competition.eventDate ? { 'meta.date': competition.eventDate } : {}) });
     return { status: 'sent', compDocId: competition.compDocId };
   }
   const ref = store.collection('competitions').doc();

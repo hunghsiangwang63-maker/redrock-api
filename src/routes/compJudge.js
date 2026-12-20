@@ -48,4 +48,18 @@ router.put('/:id/result', requireMerged, resultLimiter, async (req, res) => {
   } catch (e) { send(res, e); }
 });
 
+// ── 雙人隊決賽：裁判送出事件（失敗／ZONE／TOP）、撤銷自己 3 分鐘內的事件、校時 ──
+const TS = require('../services/comp/compTeamService');
+const claimsOf = (req, id) => { const c = T.verifyJudgeToken(jwt, (req.headers.authorization || '').replace(/^Bearer\s+/i, '')); if (c.compId !== id) { const e = new Error('憑證與賽事不符'); e.code = 'WRONG_COMP'; throw e; } return c; };
+router.get('/:id/time', requireMerged, (req, res) => res.json({ now: Date.now() }));
+router.post('/:id/team-event', requireMerged, resultLimiter, async (req, res) => {
+  try {
+    const claims = claimsOf(req, req.params.id); const b = req.body || {};
+    res.json(await TS.submitTeamEvent(getCompStore(), { claims, categoryId: b.categoryId, round: b.round, routeIndex: Number(b.routeIndex), athleteId: b.athleteId, type: b.type, deviceTime: b.deviceTime, clientId: b.clientId }));
+  } catch (e) { send(res, e); }
+});
+router.post('/:id/team-event/:eid/undo', requireMerged, resultLimiter, async (req, res) => {
+  try { res.json(await TS.undoTeamEvent(getCompStore(), { claims: claimsOf(req, req.params.id), eventId: req.params.eid })); } catch (e) { send(res, e); }
+});
+
 module.exports = router;

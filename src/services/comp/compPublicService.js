@@ -38,6 +38,11 @@ async function load(db, id) {
   return {
     competition: { meta: c.meta || {}, status: c.status || 'live', categories: c.categories || [], scheduleEvents: c.scheduleEvents || [], photoAlbums: c.photoAlbums || [] },
     athletes, results, serverTime: Date.now(),
+    ...(c.teamMode && c.teamMode.enabled ? await (async () => {
+      const tm = (await ref.collection('teams').get()).docs.map((d) => ({ id: d.id, name: d.data().name, members: d.data().members }));
+      const ev = (await ref.collection('teamEvents').get()).docs.map((d) => d.data()).filter((e) => !e.voided).map((e) => ({ athleteId: e.athleteId, roundId: e.roundId, routeIndex: e.routeIndex, type: e.type, t: e.t }));
+      return { teamMode: c.teamMode, teams: tm, teamEvents: ev };
+    })() : {}),
   };
 }
 // 贊助商 Logo：sponsors 集合（員工端管理）；顯示期間為全域設定 sponsors/_settings，未設定或不在期間內＝不顯示；hidden 者不顯示；依 sortOrder、新增先後

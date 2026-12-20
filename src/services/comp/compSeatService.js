@@ -197,7 +197,15 @@ async function judgeData(db, { claims }) {
     const cat = (comp.categories || []).find((c) => c.id === a.categoryId); const rc = cat && cat.rounds && cat.rounds[a.round]; if (!rc || !rc.enabled) continue;
     const rs = await cref.collection('results').doc(a.round).get(); const routes = (rs.exists && rs.data().routes) || {};
     const results = {}; for (let n = a.fromRoute; n <= a.toRoute; n++) results[n - 1] = routes[n - 1] || {};
+    let teamExtra = {};
+    if (rc.mode === 'teamfinal') {
+      const TS = require('./compTeamService');
+      const teams = (await TS.listTeams(db, claims.compId)).map((t) => ({ id: t.id, name: t.name, members: t.members }));
+      const evs = (await TS.listTeamEvents(db, claims.compId)).map((e) => ({ id: e.id, athleteId: e.athleteId, roundId: e.roundId, routeIndex: e.routeIndex, type: e.type, t: e.t, mine: e.seatId === claims.seatId, serverAt: e.serverAt }));
+      teamExtra = { finalRounds: rc.finalRounds || [], teams, events: evs };
+    }
     blocks.push({
+      ...teamExtra,
       categoryId: cat.id, categoryName: cat.name, round: a.round, mode: rc.mode, fromRoute: a.fromRoute, toRoute: a.toRoute, finished: !!rc.finished,
       routes: (rc.routes || []).map((r, i) => ({ index: i, name: r.name || `B${i + 1}`, points: r.points != null ? r.points : (rc.defaultPoints != null ? rc.defaultPoints : null), tiers: r.tiers || rc.defaultTiers || null })),
       athletes: athletes.filter((x) => x.categoryId === cat.id && x.participation && x.participation[a.round]).map((x) => ({ id: x.id, name: x.name, bib: x.bib || '', order: x.participation[a.round].order || 0 })).sort((p, q) => p.order - q.order),

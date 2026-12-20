@@ -10,7 +10,7 @@
  * 每個 build* 回傳 { path, value }，呼叫端用 docRef.update({ [path]: value })；
  * 驗證失敗丟 Error（code 屬性＝錯誤代碼，供路由轉 400）。
  */
-const MODES = ['ifsc', 'spider', 'rumble'];
+const MODES = ['ifsc', 'spider', 'rumble', 'teamfinal']; // teamfinal：雙人隊決賽（TOP/ZONE 事件制），成績存在 teamEvents，不走 results
 const ROUNDS = ['Q', 'S', 'F'];
 
 const fail = (code, message) => { const e = new Error(message || code); e.code = code; return e; };
@@ -63,6 +63,7 @@ function buildRumbleResult(t, e) {
 /** 依賽制分派。 */
 function buildResult(mode, t, payload, opts) {
   if (!MODES.includes(mode)) throw fail('INVALID_MODE');
+  if (mode === 'teamfinal') throw fail('USE_TEAM_EVENT', '雙人隊決賽請使用事件輸入');
   if (mode === 'ifsc') return buildIfscResult(t, payload);
   if (mode === 'spider') return buildSpiderResult(t, payload, opts);
   return buildRumbleResult(t, payload);
@@ -122,6 +123,13 @@ function validateRoundConfig(rc) {
   if (!MODES.includes(rc.mode)) errs.push('INVALID_MODE');
   const n = Array.isArray(rc.routes) ? rc.routes.length : 0;
   if (rc.mode === 'ifsc' && !isInt(n, 2, 6)) errs.push('IFSC_ROUTES_2_6');
+  if (rc.mode === 'teamfinal') {
+    if (!isInt(n, 2, 12)) errs.push('TEAMFINAL_ROUTES_2_12');
+    const fr = Array.isArray(rc.finalRounds) ? rc.finalRounds : [];
+    const used = new Set(); let bad = !fr.length;
+    fr.forEach((r) => { if (!r || !r.id || !Array.isArray(r.routes) || !r.routes.length) bad = true; else r.routes.forEach((x) => { if (!isInt(x, 0, n - 1) || used.has(x)) bad = true; used.add(x); }); });
+    if (bad) errs.push('TEAMFINAL_ROUNDS_INVALID');
+  }
   if ((rc.mode === 'spider' || rc.mode === 'rumble') && !isInt(n, 10, 20)) errs.push('ROUTES_10_20');
   if (rc.mode === 'spider' && rc.tierCount != null && !isInt(rc.tierCount, 1, 3)) errs.push('TIERS_1_3');
   if (rc.quota != null && rc.quota !== 0 && !isInt(rc.quota, 1, 999)) errs.push('INVALID_QUOTA');

@@ -9,7 +9,7 @@ const IDLE_MS = 2 * 60 * 1000;
 class LiveComp {
   constructor(db, id, { onStop } = {}) {
     this.db = db; this.id = String(id); this.v = 0; this.comp = null; this.athletes = new Map(); this.results = { Q: { routes: {} }, S: { routes: {} }, F: { routes: {} } };
-    this.subs = new Set(); this.unsubs = []; this.pending = new Set(['comp', 'athletes', 'Q', 'S', 'F']); this.lastUsed = Date.now(); this.dead = false; this.onStop = onStop; this._payload = null;
+    this.subs = new Set(); this.unsubs = []; this.teams = []; this.teamEvents = []; this.pending = new Set(['comp', 'athletes', 'Q', 'S', 'F', 'teams', 'teamEvents']); this.lastUsed = Date.now(); this.dead = false; this.onStop = onStop; this._payload = null;
     this.ready = new Promise((res, rej) => { this._ready = res; this._fail = rej; });
     this._start();
   }
@@ -20,6 +20,8 @@ class LiveComp {
     const err = (e) => { this.dead = true; this._fail(e); this.stop(); };
     this.unsubs.push(ref.onSnapshot((s) => { this.comp = s.exists ? s.data() : null; this._got('comp'); this._changed(); }, err));
     this.unsubs.push(ref.collection('athletes').onSnapshot((s) => { this.athletes = new Map(s.docs.map((d) => [d.id, d.data()])); this._got('athletes'); this._changed(); }, err));
+    this.unsubs.push(ref.collection('teams').onSnapshot((s) => { this.teams = s.docs.map((d) => ({ id: d.id, ...d.data() })); this._got('teams'); this._changed(); }, err));
+    this.unsubs.push(ref.collection('teamEvents').onSnapshot((s) => { this.teamEvents = s.docs.map((d) => ({ id: d.id, ...d.data() })); this._got('teamEvents'); this._changed(); }, err));
     for (const r of ROUNDS) this.unsubs.push(ref.collection('results').doc(r).onSnapshot((s) => { this.results[r] = s.exists ? s.data() : { routes: {} }; this._got(r); this._changed(); }, err));
   }
   touch() { this.lastUsed = Date.now(); }
@@ -32,6 +34,7 @@ class LiveComp {
       competition: { meta: c.meta || {}, status: c.status || 'live', categories: c.categories || [], scheduleEvents: c.scheduleEvents || [], photoAlbums: c.photoAlbums || [] },
       athletes: [...this.athletes].map(([id, a]) => ({ id, name: a.name || '', bib: a.bib || '', gender: a.gender || '', team: a.team || '', categoryId: a.categoryId, honorary: !!a.honorary, participation: a.participation || {} })),
       results: this.results, v: this.v,
+      ...(c.teamMode && c.teamMode.enabled ? { teamMode: c.teamMode, teams: this.teams.map((t) => ({ id: t.id, name: t.name, members: t.members })), teamEvents: this.teamEvents.filter((e) => !e.voided).map((e) => ({ athleteId: e.athleteId, roundId: e.roundId, routeIndex: e.routeIndex, type: e.type, t: e.t })) } : {}),
     };
     return this._payload;
   }

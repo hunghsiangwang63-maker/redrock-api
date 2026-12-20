@@ -48,8 +48,22 @@ async function computeFinalStandings(db, { compId, actor }) {
   const athletes = (await compRef.collection('athletes').get()).docs.map((d) => ({ ...d.data(), id: d.id }));
   const results = {};
   for (const r of ['Q', 'S', 'F']) { const s = await compRef.collection('results').doc(r).get(); results[r] = s.exists ? s.data() : { routes: {} }; }
-  const model = E.fromNew({ competition: comp, athletes, results });
   const finalStandings = {};
+  // 雙人隊賽制：名次以「隊」為單位，每位隊員的名次＝所屬隊伍的最終名次，參賽人數＝隊伍數
+  if (comp.teamMode && comp.teamMode.enabled) {
+    const T = require('./compTeamService'); const st = await T.computeTeamStandings(db, compId);
+    const teams = await T.listTeams(db, compId); const byAth = new Map(athletes.map((x) => [x.id, x]));
+    const rankOf = new Map(st.overall.map((r) => [r.teamId, r.rank]));
+    const cid = (comp.categories[0] && comp.categories[0].id) || 'c1';
+    const rows = [];
+    teams.forEach((t) => t.members.forEach((m) => { const a = byAth.get(m); rows.push({ athleteId: m, registrationId: a && a.registrationId || null, bib: a && a.bib || '', name: a && a.name || '', rank: rankOf.get(t.id) || null, teamName: t.name }); }));
+    if (rows.length) finalStandings[cid] = { participantCount: st.overall.length, results: rows.filter((r) => r.rank != null) };
+    const at2 = new Date().toISOString();
+    await compRef.update({ finalStandings, finalStandingsAt: at2, finalStandingsStale: false });
+    await compRef.collection('audit').add({ type: 'final.compute', at: at2, by: (actor && actor.id) || null, byName: (actor && actor.name) || null, categories: Object.keys(finalStandings).length, team: true });
+    return { categories: Object.keys(finalStandings).length, athletes: rows.length, at: at2 };
+  }
+  const model = E.fromNew({ competition: comp, athletes, results });
   comp.categories.forEach((c, ci) => { const f = E.finalStandings(model, ci); if (f.results.length) finalStandings[c.id] = { participantCount: f.participantCount, results: f.results.map((x) => ({ athleteId: x.id, registrationId: x.origId, bib: x.bib, name: x.name, rank: x.rank })) }; });
   const at = new Date().toISOString();
   await compRef.update({ finalStandings, finalStandingsAt: at, finalStandingsStale: false });

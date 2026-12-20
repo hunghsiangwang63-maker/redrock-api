@@ -50,7 +50,9 @@ router.get('/:id/overview', requireMerged, authenticate, async (req, res) => {
     const comp = (await ref.get()).data();
     const athletes = (await ref.collection('athletes').get()).docs.map((d) => ({ ...d.data(), id: d.id }));
     const results = {}; for (const r of ['Q', 'S', 'F']) { const s = await ref.collection('results').doc(r).get(); results[r] = s.exists ? s.data() : { routes: {} }; }
-    res.json({ id: req.params.id, competition: comp, athletes, results });
+    const extra = {};
+    if (comp.teamMode && comp.teamMode.enabled) { const TS = require('../services/comp/compTeamService'); extra.teams = await TS.listTeams(db, req.params.id); extra.teamEvents = await TS.listTeamEvents(db, req.params.id, { includeVoided: true }); }
+    res.json({ id: req.params.id, competition: comp, athletes, results, ...extra });
   } catch (e) { send(res, e); }
 });
 
@@ -144,6 +146,15 @@ router.put('/:id/managers', requireMerged, authenticate, auditLog('comp.managers
 // ── 賽事設定、組別、選手 ──
 const FV = () => require('firebase-admin').firestore.FieldValue;
 const wrap = (fn, audit) => [requireMerged, authenticate, ...(audit ? [auditLog(audit)] : []), async (req, res) => { try { const db = await guard(req, res); if (!db) return; res.json(await fn(db, req)); } catch (e) { sendSeat(res, e); } }];
+
+// ── 雙人隊賽制：賽制設定、隊伍、決賽事件更正、隊伍排名 ──
+const TS = require('../services/comp/compTeamService');
+router.put('/:id/team-mode', ...wrap((db, req) => TS.saveTeamMode(db, { compId: req.params.id, mode: req.body || {}, actor: actorOf(req) }), 'comp.team_mode'));
+router.get('/:id/teams', ...wrap((db, req) => TS.listTeams(db, req.params.id).then((teams) => ({ teams }))));
+router.put('/:id/teams', ...wrap((db, req) => TS.saveTeams(db, { compId: req.params.id, teams: (req.body || {}).teams, actor: actorOf(req) }), 'comp.teams_save'));
+router.get('/:id/team-standings', ...wrap((db, req) => TS.computeTeamStandings(db, req.params.id)));
+router.post('/:id/team-events', ...wrap((db, req) => TS.adminAddTeamEvent(db, { compId: req.params.id, ...(req.body || {}), routeIndex: Number((req.body || {}).routeIndex), actor: actorOf(req) }), 'comp.team_event_add'));
+router.post('/:id/team-events/:eid/void', ...wrap((db, req) => TS.adminVoidTeamEvent(db, { compId: req.params.id, eventId: req.params.eid, reason: (req.body || {}).reason, actor: actorOf(req) }), 'comp.team_event_void'));
 
 router.put('/:id/settings', ...wrap((db, req) => Cfg.updateSettings(db, { compId: req.params.id, patch: req.body || {}, actor: actorOf(req) }), 'comp.settings'));
 router.put('/:id/categories', ...wrap((db, req) => Cfg.saveCategories(db, { compId: req.params.id, categories: (req.body || {}).categories, actor: actorOf(req) }), 'comp.categories'));

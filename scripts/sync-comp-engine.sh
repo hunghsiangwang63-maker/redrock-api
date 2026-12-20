@@ -12,7 +12,7 @@ DST="$ROOT/src/comp-engine"
 
 build() { # $1＝輸出目錄（不含 fixtures；fixtures 只在正式複製時更新）
   OUT="$1"; mkdir -p "$OUT"
-  for f in constants model scoring rank order standings advance ifscEdit exportRows index; do cp "$WEB/src/comp/engine/$f.js" "$OUT/$f.js"; done
+  for f in constants model scoring rank order standings advance ifscEdit exportRows team index; do cp "$WEB/src/comp/engine/$f.js" "$OUT/$f.js"; done
   sed "s#'../engine/constants.js'#'./constants.js'#" "$WEB/src/comp/migrate/fromNew.js" > "$OUT/fromNew.js"
   echo "export { fromNew } from './fromNew.js';" >> "$OUT/index.js"
   echo '{ "type": "module" }' > "$OUT/package.json"

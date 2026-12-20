@@ -14,6 +14,10 @@ test('IFSC：欄位路徑只指到單一選手單一路線', () => {
   assert.equal(r.path, 'routes.1.a1');
   assert.deepEqual(r.value, { top: true, zone: true, topAttempts: 3, zoneAttempts: 2, fails: 0, tried: false });
 });
+test('IFSC：只拿 Zone（第 2 次）、Top 嘗試維持預設 1 是合法的', () => {
+  const r = W.buildResult('ifsc', T, { top: false, zone: true, topAttempts: 1, zoneAttempts: 2, fails: 1 });
+  assert.deepEqual(r.value, { top: false, zone: true, topAttempts: 1, zoneAttempts: 2, fails: 1, tried: false });
+});
 test('IFSC 驗證', () => {
   assert.equal(code(() => W.buildResult('ifsc', T, { top: true, zone: false, topAttempts: 1, zoneAttempts: 1 })), 'TOP_REQUIRES_ZONE');
   assert.equal(code(() => W.buildResult('ifsc', T, { top: true, zone: true, topAttempts: 1, zoneAttempts: 2 })), 'TOP_ATTEMPTS_LT_ZONE');

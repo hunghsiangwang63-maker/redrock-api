@@ -37,7 +37,7 @@ function buildIfscResult(t, p) {
   };
   if (!isInt(v.topAttempts, 1, 99) || !isInt(v.zoneAttempts, 1, 99) || !isInt(v.fails, 0, 99)) throw fail('INVALID_ATTEMPTS');
   if (v.top && !v.zone) throw fail('TOP_REQUIRES_ZONE');
-  if (v.topAttempts < v.zoneAttempts) throw fail('TOP_ATTEMPTS_LT_ZONE');
+  if (v.top && v.topAttempts < v.zoneAttempts) throw fail('TOP_ATTEMPTS_LT_ZONE'); // 只有真的拿到 Top 才檢查（只拿 Zone 時 Top 嘗試維持預設 1 是正常的）
   if (v.top) v.fails = 0;
   if (v.top || v.zone) v.tried = false;
   return { path: resultPath(t.routeIndex, t.athleteId), value: v };

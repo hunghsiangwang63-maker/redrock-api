@@ -8,8 +8,8 @@ export function fromNew({ competition, athletes, results }) {
     for (const r of RK) {
       const x = c.rounds[r] || { enabled: false };
       if (!x.enabled && x.mode === undefined) { rounds[r] = { enabled: false }; continue; }
-      const probPoints = {}, probNames = {}; (x.routes || []).forEach((rt, i) => { if (rt && rt.points != null) probPoints[i] = rt.points; if (rt && rt.name) probNames[i] = rt.name; });
-      rounds[r] = { enabled: !!x.enabled, mode: x.mode, quota: x.quota, genderQuota: x.genderQuota, problems: (x.routes || []).length, pointsPerProblem: x.defaultPoints, probPoints, probNames };
+      const probPoints = {}, probNames = {}, probTiers = {}; (x.routes || []).forEach((rt, i) => { if (rt && rt.points != null) probPoints[i] = rt.points; if (rt && rt.name) probNames[i] = rt.name; const t = (rt && rt.tiers) || x.defaultTiers; if (Array.isArray(t) && t.length) probTiers[i] = t; });
+      rounds[r] = { enabled: !!x.enabled, mode: x.mode, quota: x.quota, genderQuota: x.genderQuota, problems: (x.routes || []).length, pointsPerProblem: x.defaultPoints, probPoints, probNames, probTiers };
     }
     return { name: c.name, color: c.color, rounds };
   });

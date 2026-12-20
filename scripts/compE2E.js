@@ -29,10 +29,14 @@ const adminCall = (m, p, b) => call(m, p, b, ADMIN);
         { id: 'cB', name: 'B 組 Rumble', rounds: { Q: rt('rumble', 3), S: { enabled: false }, F: { enabled: false } } },
         { id: 'cC', name: 'C 組 Spider', rounds: { Q: rt('spider', 3, { points: 1000 }), S: { enabled: false }, F: { enabled: false } } },
       ] });
-    const mk = (cat, n, honorIdx) => Array.from({ length: n }, (_, i) => ({ id: `${cat}${i + 1}`, data: { name: `${cat}選手${i + 1}`, bib: String(100 + i + 1), categoryId: 'c' + cat, ...(i === honorIdx ? { honorary: true } : {}), participation: { Q: { order: i + 1 } } } }));
+    const mk = (cat, n, honorIdx) => Array.from({ length: n }, (_, i) => ({ id: `${cat}${i + 1}`, data: { registrationId: `${ID}-${cat}${i + 1}`, name: `${cat}選手${i + 1}`, bib: String(100 + i + 1), categoryId: 'c' + cat, ...(i === honorIdx ? { honorary: true } : {}), participation: { Q: { order: i + 1 } } } }));
     const all = [...mk('A', 8, 7), ...mk('B', 8, -1), ...mk('C', 8, -1)];
     const b = store.batch(); all.forEach((a) => b.set(ref.collection('athletes').doc(a.id), a.data)); await b.commit();
     ok('建立測試賽事與 24 位選手', true, ID);
+    // 紅石端對應賽事與報名（驗證「算完最終名次自動寫回會員紀錄」）
+    const mainDb = admin.firestore(); const RRID = 'e2e-rr-' + ID;
+    await mainDb.collection('competitions').doc(RRID).set({ name: 'e2e 紅石賽事', compDocId: ID, scoringSystem: 'competition_management_v2', scoringSyncEnabled: true, e2e: true });
+    for (const a of all) await mainDb.collection('competitionRegistrations').doc(`${ID}-${a.id}`).set({ competitionId: RRID, memberName: a.data.name, status: 'confirmed', e2e: true });
 
     // ── 席位：範圍超過路線數應被拒 ──
     let r = await adminCall('PUT', `/comp/${ID}/seats`, { seats: [{ label: '壞範圍', assignments: [{ categoryId: 'cA', round: 'Q', fromRoute: 1, toRoute: 9 }] }] });
@@ -151,6 +155,7 @@ const adminCall = (m, p, b) => call(m, p, b, ADMIN);
   } catch (e) { ok('腳本例外', false, e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : String(e)); }
   finally {
     require('../src/services/comp/compLiveCache'); 
+    try { const mdb = admin.firestore(); const rs = await mdb.collection('competitionRegistrations').where('e2e', '==', true).get(); for (const d of rs.docs) await d.ref.delete(); await mdb.collection('competitions').doc('e2e-rr-' + ID).delete(); } catch (e) { console.log('清理紅石端測試資料失敗', e.message); }
     for (const col of ['athletes', 'results', 'seatPrivate', 'audit']) for (const d of (await ref.collection(col).get()).docs) await d.ref.delete();
     await ref.delete(); console.log('測試賽事已刪除');
     const f = results.filter((x) => x[0] === '✖'); console.log(`\n結果：${results.length - f.length}/${results.length} 通過`); f.forEach((x) => console.log('✖', x[1], x[2]));

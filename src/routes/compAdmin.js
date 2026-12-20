@@ -88,7 +88,18 @@ router.put('/:id/results/:round', requireMerged, authenticate, auditLog('comp.re
 router.post('/:id/final-standings', requireMerged, authenticate, auditLog('comp.final_standings'), async (req, res) => {
   try {
     const db = await guard(req, res); if (!db) return;
-    res.json(await R.computeFinalStandings(db, { compId: req.params.id, actor: { id: req.staff.id, name: req.staff.name } }));
+    const result = await R.computeFinalStandings(db, { compId: req.params.id, actor: { id: req.staff.id, name: req.staff.name } });
+    // 自動寫回會員紀錄（2026-12-20）：算完最終名次後，對應的紅石賽事（compDocId＝此賽事）立刻把名次／參賽人數寫進各報名紀錄，
+    // 不再需要員工按「拉取成績」。寫回失敗不影響最終名次本身，結果附在回應 writeback，員工端可再手動重試。
+    let writeback = [];
+    try {
+      const rr = await require('../config/firebase').getDb().collection('competitions').where('compDocId', '==', req.params.id).limit(3).get();
+      for (const d of rr.docs) {
+        try { writeback.push({ competitionId: d.id, ...(await require('../services/competitionService').syncFinalResults(d.id)) }); }
+        catch (e2) { if (e2 && e2.code === 'NOT_COMP_SCORING') continue; writeback.push({ competitionId: d.id, error: (e2 && (e2.message || e2.code)) || String(e2) }); }
+      }
+    } catch (e3) { writeback = [{ error: e3.message }]; }
+    res.json({ ...result, writeback });
   } catch (e) { send(res, e); }
 });
 

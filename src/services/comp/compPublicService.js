@@ -11,9 +11,12 @@ const clearCache = () => cache.clear();
 async function listCompetitions(db) {
   return hit('list', TTL.list, async () => {
     const snaps = (await db.collection('competitions').get()).docs;
-    return snaps.map((d) => ({ id: d.id, ...d.data() })).filter((c) => c.listed !== false)
+    const list = snaps.map((d) => ({ id: d.id, ...d.data() })).filter((c) => c.listed !== false)
       .map((c) => ({ id: c.id, name: (c.meta && c.meta.name) || '', date: (c.meta && c.meta.date) || '', status: c.status || 'live', categories: (c.categories || []).length, photoAlbums: c.photoAlbums || [] }))
       .sort((a, b) => String(b.date || b.name).localeCompare(String(a.date || a.name)));
+    // 各賽事選手人數（比賽清單卡片顯示「N 位選手」；用 count 聚合，不讀整個集合；不支援時略過）
+    await Promise.all(list.map(async (c) => { try { const q = db.collection('competitions').doc(c.id).collection('athletes'); if (typeof q.count === 'function') c.athletes = (await q.count().get()).data().count; } catch {} }));
+    return list;
   });
 }
 

@@ -43,3 +43,19 @@ test('組別：驗證與賽制鎖定', async () => {
   const r = await S.saveCategories(db, { compId: 'c', categories: [mut((c) => { c.rounds.Q.finished = false; })], actor: {} });
   assert.equal(r.categories[0].rounds.Q.finished, true, 'finished 不可由此改回');
 });
+
+test('賽事開始（live）後不可更改既有路線名稱；未開始時可以；只改別的欄位不受影響', async () => {
+  const db = mk();
+  const named = (names) => { const c = JSON.parse(JSON.stringify(cat(db)[0])); c.rounds.F = { enabled: false }; c.rounds.S = { enabled: false }; c.rounds.Q = { ...c.rounds.Q, routes: names.map((n) => ({ name: n })) }; return c; };
+  db.store.get('competitions/c').categories[0].rounds.Q.routes = ['T1', 'T2', 'T3', 'T4'].map((n) => ({ name: n }));
+  db.store.get('competitions/c').categories[0].rounds.Q.finished = false;
+  assert.equal(await code(S.saveCategories(db, { compId: 'c', categories: [named(['T1', 'X2', 'T3', 'T4'])], actor: {} })), 'ROUTE_NAMES_LOCKED');
+  // 名稱不變（其他欄位如顏色、組別名稱可改）
+  const same = named(['T1', 'T2', 'T3', 'T4']); same.name = 'A組';
+  await S.saveCategories(db, { compId: 'c', categories: [same], actor: {} });
+  assert.equal(cat(db)[0].name, 'A組');
+  // 賽事調回未開始就能改名
+  db.store.get('competitions/c').status = 'upcoming';
+  await S.saveCategories(db, { compId: 'c', categories: [named(['T1', 'X2', 'T3', 'T4'])], actor: {} });
+  assert.equal(cat(db)[0].rounds.Q.routes[1].name, 'X2');
+});

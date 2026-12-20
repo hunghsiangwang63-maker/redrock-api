@@ -58,6 +58,12 @@ async function saveCategories(db, { compId, categories, actor }) {
         const wasFinished = !!(prev && prev.rounds && prev.rounds[r] && prev.rounds[r].finished);
         // 賽制不可在輪次已結束後更改（成績已定案）
         if (wasFinished && prev.rounds[r].mode !== rc.mode) problems.push({ index: `${i}.${r}`, code: 'MODE_LOCKED', message: `${name} ${r} 輪已結束，不可更改賽制` });
+        // 賽事開始（狀態 live）後不可更改既有路線的名稱（成績與裁判頁、觀眾頁都用這個名稱）；要改請先把賽事狀態調回「未開始」
+        if (comp.status === 'live' && prev && prev.rounds && prev.rounds[r] && prev.rounds[r].enabled) {
+          const pr = prev.rounds[r].routes || []; const nr = rc.routes || [];
+          const changed = pr.some((x, k) => nr[k] && String((x && x.name) || '') !== String((nr[k] && nr[k].name) || ''));
+          if (changed) problems.push({ index: `${i}.${r}`, code: 'ROUTE_NAMES_LOCKED', message: `${name} ${r} 輪：賽事已開始，不可更改路線名稱` });
+        }
         rounds[r] = { ...rc, finished: wasFinished };
       }
       if (!anyEnabled) problems.push({ index: String(i), code: 'NO_ROUND', message: `${name || '組別'} 至少要啟用一個輪次` });

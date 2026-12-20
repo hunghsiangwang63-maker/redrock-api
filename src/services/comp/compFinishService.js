@@ -75,4 +75,47 @@ async function confirmFinish(db, { compId, categoryId, round, manualAdvIds, Fiel
   });
 }
 
-module.exports = { canManage, previewFinish, confirmFinish };
+// ── 重新計算排名（舊系統「重新計算排名」）：已結束輪次之後，成績被更正或名單有變時，依目前成績重算各組各輪的晉級名單 ──
+//   補進新晉級者、移除「不再晉級且尚無成績（沒有分數也沒有嘗試）」的人（有成績者一律保留）、重排下一輪出場序。決賽不處理。
+const stepSummary = (model, plan) => {
+  const nm = (id) => { const a = model.athletes.get(id); return a ? { id, name: a.name, bib: a.bib } : { id }; };
+  return { categoryId: model.categories[plan.ci] && (model.categories[plan.ci].id || null), categoryName: model.categories[plan.ci] && model.categories[plan.ci].name, round: plan.round, nextRound: plan.nextRound,
+    advancerCount: plan.advList.length, adds: plan.adds.map(nm), removes: plan.removes.map(nm) };
+};
+
+async function previewRecalc(db, { compId }) {
+  const E = await loadEngine();
+  const { comp, athletes, results } = await readAll({ get: (r) => r.get() }, db, compId);
+  const model = E.fromNew({ competition: comp, athletes, results });
+  const { steps } = E.planRecalc(model);
+  const out = steps.map((p) => stepSummary(model, p));
+  return { steps: out, changeCount: out.reduce((n, x) => n + x.adds.length + x.removes.length, 0), orderChanged: steps.some((p) => p.orders && p.orders.size) };
+}
+
+async function confirmRecalc(db, { compId, FieldValue }) {
+  const E = await loadEngine();
+  return db.runTransaction(async (tx) => {
+    const { compRef, comp, athletes, results } = await readAll({ get: (r) => tx.get(r) }, db, compId);
+    if (comp.status === 'ended') throw fail('COMP_ENDED');
+    const model = E.fromNew({ competition: comp, athletes, results });
+    const { steps } = E.planRecalc(model);
+    // 依步驟順序累積每位選手各輪的最終狀態：order 數字＝存在並排序；null＝移出該輪
+    const want = new Map();
+    const put = (id, round, v) => { if (!want.has(id)) want.set(id, {}); want.get(id)[round] = v; };
+    for (const p of steps) {
+      for (const id of p.removes) put(id, p.nextRound, null);
+      for (const id of p.adds) put(id, p.nextRound, 0);
+      for (const [id, order] of p.orders) put(id, p.nextRound, order);
+    }
+    let added = 0, removed = 0;
+    for (const p of steps) { added += p.adds.length; removed += p.removes.length; }
+    for (const [id, rounds] of want) {
+      const upd = {};
+      for (const [round, v] of Object.entries(rounds)) upd[`participation.${round}`] = v === null ? FieldValue.delete() : { order: v };
+      tx.update(compRef.collection('athletes').doc(id), upd);
+    }
+    return { recalculated: true, stepCount: steps.length, addedCount: added, removedCount: removed };
+  });
+}
+
+module.exports = { canManage, previewFinish, confirmFinish, previewRecalc, confirmRecalc };

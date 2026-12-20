@@ -73,6 +73,14 @@ router.post('/:id/categories/:cat/rounds/:round/finish', requireMerged, authenti
   } catch (e) { send(res, e); }
 });
 
+// 重新計算排名：預覽（不寫入）／確認（補進新晉級者、移除不再晉級且沒成績的人、重排下一輪出場序；決賽不處理）
+router.post('/:id/recalc-preview', requireMerged, authenticate, async (req, res) => {
+  try { const db = await guard(req, res); if (!db) return; res.json(await S.previewRecalc(db, { compId: req.params.id })); } catch (e) { send(res, e); }
+});
+router.post('/:id/recalc', requireMerged, authenticate, auditLog('comp.recalc'), async (req, res) => {
+  try { const db = await guard(req, res); if (!db) return; const FieldValue = require('firebase-admin').firestore.FieldValue; res.json(await S.confirmRecalc(db, { compId: req.params.id, FieldValue })); } catch (e) { send(res, e); }
+});
+
 // 成績更正／清除（管理者；必填原因，寫稽核）。body：{ categoryId, routeIndex, athleteId, payload（null＝清除）, reason }
 router.put('/:id/results/:round', requireMerged, authenticate, auditLog('comp.result_correct'), async (req, res) => {
   try {

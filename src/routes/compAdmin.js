@@ -11,6 +11,7 @@ const T = require('../services/comp/compSeatService');
 const Ath = require('../services/comp/compAthleteService');
 const Cfg = require('../services/comp/compSettingsService');
 const Ext = require('../services/comp/compExtrasService');
+const LC = require('../services/comp/compLifecycleService');
 const multer = require('multer');
 const { readSheetRows } = require('../utils/xlsxReader');
 const sheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
@@ -79,6 +80,24 @@ router.post('/:id/recalc-preview', requireMerged, authenticate, async (req, res)
 });
 router.post('/:id/recalc', requireMerged, authenticate, auditLog('comp.recalc'), async (req, res) => {
   try { const db = await guard(req, res); if (!db) return; const FieldValue = require('firebase-admin').firestore.FieldValue; res.json(await S.confirmRecalc(db, { compId: req.params.id, FieldValue })); } catch (e) { send(res, e); }
+});
+
+// 賽事生命週期：刪除（僅總管理者，需輸入名稱確認）、複製當範本、重新開啟已結束的輪次
+router.delete('/:id', requireMerged, authenticate, auditLog('comp.delete'), async (req, res) => {
+  try {
+    const db = await guard(req, res); if (!db) return;
+    const r = await LC.deleteCompetition(db, { compId: req.params.id, confirmName: req.body && req.body.confirmName, actor: actorOf(req) });
+    try { require('../services/comp/compPublicService').clearCache(); } catch (_) { /* 快取清除失敗不影響刪除 */ }
+    // 紅石報名賽事若對接這一場，解除對接（避免之後同步寫到不存在的賽事）
+    try { const main = require('../config/firebase').getDb(); const q = await main.collection('competitions').where('compDocId', '==', req.params.id).get(); for (const d of q.docs) await d.ref.update({ compDocId: require('firebase-admin').firestore.FieldValue.delete() }); r.unlinked = q.size; } catch (e) { r.unlinkError = true; console.error('[comp.delete] unlink', e.message); }
+    res.json(r);
+  } catch (e) { send(res, e); }
+});
+router.post('/:id/duplicate', requireMerged, authenticate, auditLog('comp.duplicate'), async (req, res) => {
+  try { const db = await guard(req, res); if (!db) return; res.json(await LC.duplicateCompetition(db, { compId: req.params.id, name: req.body && req.body.name, date: req.body && req.body.date, actor: actorOf(req) })); } catch (e) { send(res, e); }
+});
+router.post('/:id/categories/:cat/rounds/:round/reopen', requireMerged, authenticate, auditLog('comp.reopen_round'), async (req, res) => {
+  try { const db = await guard(req, res); if (!db) return; res.json(await LC.reopenRound(db, { compId: req.params.id, categoryId: req.params.cat, round: req.params.round, actor: actorOf(req) })); } catch (e) { send(res, e); }
 });
 
 // 成績更正／清除（管理者；必填原因，寫稽核）。body：{ categoryId, routeIndex, athleteId, payload（null＝清除）, reason }

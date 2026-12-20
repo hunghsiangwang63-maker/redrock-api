@@ -131,7 +131,12 @@ function validateRoundConfig(rc) {
     if (bad) errs.push('TEAMFINAL_ROUNDS_INVALID');
   }
   if ((rc.mode === 'spider' || rc.mode === 'rumble') && !isInt(n, 10, 20)) errs.push('ROUTES_10_20');
-  if (rc.mode === 'spider' && rc.tierCount != null && !isInt(rc.tierCount, 1, 3)) errs.push('TIERS_1_3');
+  if (rc.mode === 'spider') {
+    // 小蜘蛛人（固定分）：每條路線只有「0 ＋ 最多兩種分數」；分數在定義路線（或輪次預設）時指定
+    const okTiers = (t) => t == null || (Array.isArray(t) && t.length >= 1 && t.length <= 2 && t.every((v) => typeof v === 'number' && isFinite(v) && v > 0 && v <= 1000));
+    if (rc.tierCount != null && !isInt(rc.tierCount, 1, 2)) errs.push('TIERS_1_2');
+    if (!okTiers(rc.defaultTiers) || (Array.isArray(rc.routes) && rc.routes.some((r) => !okTiers(r && r.tiers)))) errs.push('TIERS_1_2');
+  }
   if (rc.quota != null && rc.quota !== 0 && !isInt(rc.quota, 1, 999)) errs.push('INVALID_QUOTA');
   const g = rc.genderQuota || {};
   if (rc.quota && ((g.male || 0) + (g.female || 0)) > rc.quota) errs.push('GENDER_QUOTA_EXCEEDS_QUOTA');

@@ -99,6 +99,14 @@ test('Spider：附加嘗試與復原上一次（交易內讀後改）', async ()
   await sp({ undoLast: true });
   assert.deepEqual(db.store.get('competitions/c/results/F').routes[2].a2, [0, 20]);
   assert.equal(await code(sp({ foo: 1 })), 'INVALID_RESULT');
+  // 暫存後一次送出：先復原最後 1 筆，再附加多筆（同一個交易）
+  await sp({ pop: 1, appendMany: [0, 0, 45] });
+  assert.deepEqual(db.store.get('competitions/c/results/F').routes[2].a2, [0, 0, 0, 45]);
+  await sp({ appendMany: [10] });
+  assert.deepEqual(db.store.get('competitions/c/results/F').routes[2].a2, [0, 0, 0, 45, 10]);
+  assert.equal(await code(sp({ pop: 99 })), 'INVALID_RESULT');          // 復原筆數超過已登記
+  assert.equal(await code(sp({ appendMany: [] })), 'INVALID_RESULT');   // 什麼都沒改
+  assert.equal(await code(sp({ appendMany: ['x'] })), 'INVALID_RESULT');
 });
 
 test('賽事管理員指派：權限與員工檢查', async () => {

@@ -155,7 +155,7 @@ async function loginCode(db, jwt, { compId, code }) {
 
 /**
  * 裁判送出成績（走後端）：驗證憑證版本與席位目前範圍後寫入，並記錄 seatId（稽核可追溯誰輸入）。
- * spider 模式 payload 可為 { append: 分數 } 或 { undoLast: true }（在交易內讀後改，避免兩次輸入互蓋）；其他模式為完整成績物件。
+ * spider 模式 payload 可為 { append: 分數 }、{ undoLast: true } 或 { pop: 復原筆數, appendMany: [分數…] }（在交易內讀後改，避免兩次輸入互蓋）；其他模式為完整成績物件。
  */
 async function submitJudgeResult(db, { claims, categoryId, round, routeIndex, athleteId, payload, FieldValue }) {
   return db.runTransaction(async (tx) => {
@@ -174,7 +174,15 @@ async function submitJudgeResult(db, { claims, categoryId, round, routeIndex, at
       const rs = await tx.get(resRef);
       cur = (rs.exists && rs.data().routes && rs.data().routes[routeIndex] && rs.data().routes[routeIndex][athleteId]) ?? null;
       const arr = Array.isArray(cur) ? cur.slice() : [];
-      if (payload.undoLast) arr.pop(); else if (typeof payload.append === 'number') arr.push(payload.append); else throw fail('INVALID_RESULT');
+      if (payload.undoLast) arr.pop();
+      else if (typeof payload.append === 'number') arr.push(payload.append);
+      else if (Array.isArray(payload.appendMany) || payload.pop != null) {
+        // 暫存後一次送出：先復原最後 pop 筆已登記的嘗試，再附加 appendMany（皆在同一個交易內）
+        const k = Number(payload.pop || 0); const add = Array.isArray(payload.appendMany) ? payload.appendMany : [];
+        if (!Number.isInteger(k) || k < 0 || k > arr.length || add.length > 20 || (!k && !add.length)) throw fail('INVALID_RESULT');
+        for (let i = 0; i < k; i++) arr.pop();
+        for (const v of add) { if (typeof v !== 'number') throw fail('INVALID_RESULT'); arr.push(v); }
+      } else throw fail('INVALID_RESULT');
       body = arr;
     }
     const built = W.buildResult(rc.mode, target, body);

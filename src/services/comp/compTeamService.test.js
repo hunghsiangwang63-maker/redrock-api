@@ -37,9 +37,12 @@ test('儲存隊伍：每隊 2 人、同一人只能一隊、隊名不重複、�
   assert.equal((await T.saveTeams(db, { compId: 'c', teams: [{ name: 'X', members: ['a1', 'a2'] }, { name: 'X', members: ['a3', 'a4'] }], actor }).catch((e) => e)).problems[0].code, 'NAME_DUPLICATE');
   const r = await T.saveTeams(db, { compId: 'c', teams: [{ id: 'tA', name: 'A隊', members: ['a1', 'a2'] }, { id: 'tB', name: 'B隊', members: ['a3', 'a4'] }], actor });
   assert.equal(r.teams.length, 2);
+  assert.equal(db.store.get('competitions/c/athletes/a1').teamName, 'A隊');
+  assert.equal(db.store.get('competitions/c/athletes/a4').teamName, 'B隊');
   // 再存一次拿掉 B 隊 → 文件被刪
   await T.saveTeams(db, { compId: 'c', teams: [{ id: 'tA', name: 'A隊', members: ['a1', 'a2'] }], actor });
   assert.equal(db.store.has('competitions/c/teams/tB'), false);
+  assert.equal(db.store.get('competitions/c/athletes/a3').teamName, null); // 解散後清空
 });
 
 async function withTeams() {

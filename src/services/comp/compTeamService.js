@@ -47,6 +47,13 @@ async function saveTeams(db, { compId, teams, actor }) {
   const old = await ref.collection('teams').get(); const keep = new Set(out.map((t) => t.id));
   for (const d of old.docs) if (!keep.has(d.id)) await ref.collection('teams').doc(d.id).delete();
   for (const t of out) await ref.collection('teams').doc(t.id).set({ name: t.name, members: t.members, updatedAt: new Date().toISOString() });
+  // 隊名寫進選手資料（teamId／teamName），員工端選手頁與之後的匯出都找得到；解散或換隊的選手會清空
+  const nameOf = new Map(); out.forEach((t) => t.members.forEach((m) => nameOf.set(m, t)));
+  for (const d of aSnap.docs) {
+    const data = d.data(); const t = nameOf.get(d.id);
+    if (t) { if (data.teamName !== t.name || data.teamId !== t.id) await ref.collection('athletes').doc(d.id).update({ teamId: t.id, teamName: t.name }); }
+    else if (data.teamName || data.teamId) await ref.collection('athletes').doc(d.id).update({ teamId: null, teamName: null });
+  }
   await ref.collection('audit').add({ type: 'teams.save', at: new Date().toISOString(), by: actor && actor.id || null, byName: actor && actor.name || null, count: out.length });
   return { teams: out };
 }

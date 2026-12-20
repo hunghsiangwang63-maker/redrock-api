@@ -63,6 +63,11 @@ async function saveCategories(db, { compId, categories, actor }) {
           const pr = prev.rounds[r].routes || []; const nr = rc.routes || [];
           const changed = pr.some((x, k) => nr[k] && String((x && x.name) || '') !== String((nr[k] && nr[k].name) || ''));
           if (changed) problems.push({ index: `${i}.${r}`, code: 'ROUTE_NAMES_LOCKED', message: `${name} ${r} 輪：賽事已開始，不可更改路線名稱` });
+          // 同樣鎖住分數設定：小蜘蛛人的各種分數（輪次預設與各路線自己的）、大亂鬥的路線總分
+          const norm = (v) => JSON.stringify(v == null ? null : v);
+          const scoreChanged = norm(prev.rounds[r].defaultTiers) !== norm(rc.defaultTiers) || norm(prev.rounds[r].defaultPoints) !== norm(rc.defaultPoints)
+            || pr.some((x, k) => nr[k] && (norm(x && x.tiers) !== norm(nr[k] && nr[k].tiers) || norm(x && x.points) !== norm(nr[k] && nr[k].points)));
+          if (scoreChanged) problems.push({ index: `${i}.${r}`, code: 'ROUTE_SCORES_LOCKED', message: `${name} ${r} 輪：賽事已開始，不可更改路線分數設定` });
         }
         rounds[r] = { ...rc, finished: wasFinished };
       }

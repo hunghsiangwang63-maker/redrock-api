@@ -59,3 +59,16 @@ test('賽事開始（live）後不可更改既有路線名稱；未開始時可�
   await S.saveCategories(db, { compId: 'c', categories: [named(['T1', 'X2', 'T3', 'T4'])], actor: {} });
   assert.equal(cat(db)[0].rounds.Q.routes[1].name, 'X2');
 });
+
+test('賽事開始（live）後也不可更改路線分數設定（小蜘蛛人各種分數、大亂鬥路線總分）', async () => {
+  const db = mk();
+  db.store.get('competitions/c').categories[0].rounds.Q = { enabled: true, mode: 'spider', finished: false, defaultTiers: [10, 25, 45], routes: Array.from({ length: 10 }, (_, i) => ({ name: 'S' + (i + 1), ...(i === 0 ? { tiers: [20, 35, 50] } : {}) })) };
+  const get = (fn) => { const c = JSON.parse(JSON.stringify(cat(db)[0])); c.rounds.F = { enabled: false }; c.rounds.S = { enabled: false }; fn(c.rounds.Q); return c; };
+  assert.equal(await code(S.saveCategories(db, { compId: 'c', categories: [get((q) => { q.defaultTiers = [10, 25, 50]; })], actor: {} })), 'ROUTE_SCORES_LOCKED');
+  assert.equal(await code(S.saveCategories(db, { compId: 'c', categories: [get((q) => { q.routes[0].tiers = [20, 35, 60]; })], actor: {} })), 'ROUTE_SCORES_LOCKED');
+  assert.equal(await code(S.saveCategories(db, { compId: 'c', categories: [get((q) => { q.routes[2].tiers = [5]; })], actor: {} })), 'ROUTE_SCORES_LOCKED');
+  await S.saveCategories(db, { compId: 'c', categories: [get(() => {})], actor: {} }); // 不變則可儲存
+  db.store.get('competitions/c').status = 'upcoming';
+  await S.saveCategories(db, { compId: 'c', categories: [get((q) => { q.defaultTiers = [10, 25, 50]; })], actor: {} });
+  assert.deepEqual(cat(db)[0].rounds.Q.defaultTiers, [10, 25, 50]);
+});

@@ -57,7 +57,7 @@ test('輪次設定驗證', () => {
   assert.deepEqual(W.validateRoundConfig({ enabled: true, mode: 'ifsc', routes: routes(4), quota: 8 }), []);
   assert.deepEqual(W.validateRoundConfig({ enabled: true, mode: 'ifsc', routes: routes(7) }), ['IFSC_ROUTES_2_6']);
   assert.deepEqual(W.validateRoundConfig({ enabled: true, mode: 'rumble', routes: routes(9) }), ['ROUTES_10_20']);
-  assert.deepEqual(W.validateRoundConfig({ enabled: true, mode: 'spider', routes: routes(12), tierCount: 4 }), ['TIERS_1_2']);
+  assert.deepEqual(W.validateRoundConfig({ enabled: true, mode: 'spider', routes: routes(12), tierCount: 4 }), ['TIERS_1_3']);
   assert.deepEqual(W.validateRoundConfig({ enabled: true, mode: 'ifsc', routes: routes(4), quota: 4, genderQuota: { male: 3, female: 2 } }), ['GENDER_QUOTA_EXCEEDS_QUOTA']);
   assert.deepEqual(W.validateRoundConfig({ enabled: false }), []);
 });
@@ -70,12 +70,12 @@ test('compDb：預設 legacy 不啟用', () => {
   process.env.COMP_DB_MODE = 'merged'; D.requireMerged({}, {}, () => { st = 'next'; }); assert.equal(st, 'next'); delete process.env.COMP_DB_MODE;
 });
 
-test('小蜘蛛人路線分數：每條路線最多兩種（0 之外）', () => {
+test('小蜘蛛人路線分數：每條路線最多三種（0 之外）', () => {
   const base = { enabled: true, mode: 'spider', routes: Array.from({ length: 10 }, () => ({})) };
-  assert.deepEqual(W.validateRoundConfig({ ...base, defaultTiers: [10, 45] }), []);
+  assert.deepEqual(W.validateRoundConfig({ ...base, defaultTiers: [10, 25, 45] }), []);
   assert.deepEqual(W.validateRoundConfig({ ...base, routes: base.routes.map((r, i) => (i === 0 ? { tiers: [20] } : r)) }), []);
-  assert.deepEqual(W.validateRoundConfig({ ...base, defaultTiers: [10, 25, 45] }), ['TIERS_1_2']);
-  assert.deepEqual(W.validateRoundConfig({ ...base, routes: base.routes.map((r, i) => (i === 3 ? { tiers: [1, 2, 3] } : r)) }), ['TIERS_1_2']);
-  assert.deepEqual(W.validateRoundConfig({ ...base, defaultTiers: [0, 10] }), ['TIERS_1_2']);
-  assert.deepEqual(W.validateRoundConfig({ ...base, tierCount: 3 }), ['TIERS_1_2']);
+  assert.deepEqual(W.validateRoundConfig({ ...base, defaultTiers: [10, 20, 30, 40] }), ['TIERS_1_3']);
+  assert.deepEqual(W.validateRoundConfig({ ...base, routes: base.routes.map((r, i) => (i === 3 ? { tiers: [1, 2, 3, 4] } : r)) }), ['TIERS_1_3']);
+  assert.deepEqual(W.validateRoundConfig({ ...base, defaultTiers: [0, 10] }), ['TIERS_1_3']);
+  assert.deepEqual(W.validateRoundConfig({ ...base, tierCount: 4 }), ['TIERS_1_3']);
 });

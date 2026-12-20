@@ -212,7 +212,7 @@ async function judgeData(db, { claims }) {
       results,
     });
   }
-  return { seat: { id: seat.id, label: seat.label }, comp: { name: (comp.meta && comp.meta.name) || '', status: comp.status, scoringOpen: !!comp.scoringOpen }, blocks };
+  return { seat: { id: seat.id, label: seat.label }, comp: { name: (comp.meta && comp.meta.name) || '', status: comp.status, scoringOpen: !!comp.scoringOpen, teamMode: !!(comp.teamMode && comp.teamMode.enabled) }, blocks };
 }
 
 /** 指派賽事管理員（只有總管理者／館長可改；staff 必須存在且啟用）。lookupStaff(id) → {id,name,isActive}|null。 */

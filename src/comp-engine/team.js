@@ -127,3 +127,39 @@ export function overallRanking(prelimRows, finalRows) {
     ...rest.map((r) => ({ teamId: r.teamId, name: r.name, rank: r.rank, stage: 'prelim' })),
   ];
 }
+
+/**
+ * 由「賽事文件＋選手＋成績＋隊伍＋決賽事件」一次算出隊伍看板（後端存名次、員工端、觀眾端共用同一份）。
+ *   competition：{categories, teamMode}；athletes：[{id,name,bib,gender,participation}]；results：{Q:{routes}}；
+ *   teams：[{id,name,members}]；teamEvents：[{athleteId, roundId, routeIndex, type, t}]（已排除作廢）
+ */
+export function computeBoard({ competition, athletes, results, teams, teamEvents }) {
+  const tm = { enabled: true, femaleBonus: 1.5, qualifiers: 6, top: 25, zone: 10, penalty: 0.1, ...(competition.teamMode || {}) };
+  const out = { teamMode: tm, prelim: [], final: [], overall: [], lineup: [], unassigned: [] };
+  const inTeam = new Set(teams.flatMap((t) => t.members));
+  out.unassigned = athletes.filter((a) => !inTeam.has(a.id)).map((a) => ({ id: a.id, name: a.name, bib: a.bib }));
+  const byId = new Map(athletes.map((a) => [a.id, a]));
+  const decorate = (rows) => rows.map((r) => ({ ...r, members: (r.members || []).map((m) => ({ ...m, name: (byId.get(m.id) || {}).name || m.id, bib: (byId.get(m.id) || {}).bib || '', gender: (byId.get(m.id) || {}).gender || '' })) }));
+  const cats = competition.categories || [];
+  const q = cats.map((c) => ({ c, rc: c.rounds && c.rounds.Q })).find((x) => x.rc && x.rc.enabled && x.rc.mode === 'rumble');
+  let prelim = [];
+  if (q && teams.length) {
+    const rr = (results && results.Q && results.Q.routes) || {};
+    const routes = Array.from({ length: (q.rc.routes || []).length }, (_, i) => rr[i] || {});
+    const points = (q.rc.routes || []).map((r) => (r && r.points != null ? r.points : (q.rc.defaultPoints != null ? q.rc.defaultPoints : TEAM_DEFAULTS.prelim.routePoints)));
+    prelim = teamPrelim({ teams, athletes: athletes.filter((a) => a.participation && a.participation.Q).map((a) => ({ id: a.id, gender: a.gender })), routes, routePoints: points, femaleBonus: tm.femaleBonus });
+    out.prelim = decorate(prelim);
+  }
+  let fin = null;
+  for (const c of cats) for (const [round, rc] of Object.entries(c.rounds || {})) if (!fin && rc && rc.enabled && rc.mode === 'teamfinal') fin = { round, rc };
+  if (fin && prelim.length) {
+    out.lineup = finalLineup(prelim, tm.qualifiers);
+    const cfg = { top: tm.top, zone: tm.zone, penalty: tm.penalty, qualifiers: tm.qualifiers, rounds: (fin.rc.finalRounds || []).map((r) => ({ id: r.id, name: r.name, routes: r.routes.map(String) })) };
+    const events = (teamEvents || []).map((e) => ({ athleteId: e.athleteId, round: e.roundId, route: String(e.routeIndex), type: e.type, t: e.t }));
+    const fteams = out.lineup.map((l) => { const t = teams.find((x) => x.id === l.teamId); return { id: l.teamId, name: l.name, members: t ? t.members : [], prelimRank: l.prelimRank }; });
+    const final = teamFinal({ teams: fteams, events, cfg });
+    out.final = decorate(final); out.finalRounds = cfg.rounds;
+    out.overall = overallRanking(prelim, final);
+  } else out.overall = prelim.map((r) => ({ teamId: r.teamId, name: r.name, rank: r.rank, stage: 'prelim' }));
+  return out;
+}

@@ -7,5 +7,5 @@ export { categoryStandings, finalStandings } from './standings.js';
 export * as ifscEdit from './ifscEdit.js';
 export { planFinish, planRecalc, applyPlan } from './advance.js';
 export { orderSheets, ifscOrderSheet, resultSheets } from './exportRows.js';
-export { TEAM_DEFAULTS, isFemale, prelimIndividuals, teamPrelim, finalPlayerRound, teamFinal, finalLineup, overallRanking } from './team.js';
+export { TEAM_DEFAULTS, isFemale, prelimIndividuals, teamPrelim, finalPlayerRound, teamFinal, finalLineup, overallRanking, computeBoard } from './team.js';
 export { fromNew } from './fromNew.js';

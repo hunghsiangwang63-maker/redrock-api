@@ -157,36 +157,12 @@ async function listTeamEvents(db, compId, { includeVoided = false } = {}) {
 async function computeTeamStandings(db, compId) {
   const E = await loadEngine();
   const ref = cref(db, compId); const cs = await ref.get(); if (!cs.exists) throw fail('COMP_NOT_FOUND');
-  const comp = cs.data(); const tm = teamModeOf(comp);
+  const comp = cs.data();
   const athletes = (await ref.collection('athletes').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
   const teams = await listTeams(db, compId);
-  const qRound = (comp.categories || []).map((c) => ({ c, rc: c.rounds && c.rounds.Q })).find((x) => x.rc && x.rc.enabled && x.rc.mode === 'rumble');
-  const out = { teamMode: tm, prelim: [], final: [], overall: [], lineup: [], unassigned: [] };
-  const inTeam = new Set(teams.flatMap((t) => t.members));
-  out.unassigned = athletes.filter((a) => !inTeam.has(a.id)).map((a) => ({ id: a.id, name: a.name, bib: a.bib }));
-  const byId = new Map(athletes.map((a) => [a.id, a]));
-  const nameOf = (id) => (byId.get(id) && byId.get(id).name) || id;
-  const decorate = (rows) => rows.map((r) => ({ ...r, members: (r.members || []).map((m) => ({ ...m, name: nameOf(m.id), bib: (byId.get(m.id) || {}).bib || '', gender: (byId.get(m.id) || {}).gender || '' })) }));
-  let prelim = [];
-  if (qRound && teams.length) {
-    const rs = await ref.collection('results').doc('Q').get(); const rr = (rs.exists && rs.data().routes) || {};
-    const n = (qRound.rc.routes || []).length;
-    const routes = Array.from({ length: n }, (_, i) => rr[i] || {});
-    const points = (qRound.rc.routes || []).map((r) => (r && r.points != null ? r.points : (qRound.rc.defaultPoints != null ? qRound.rc.defaultPoints : 1000)));
-    prelim = E.teamPrelim({ teams, athletes: athletes.filter((a) => a.participation && a.participation.Q).map((a) => ({ id: a.id, gender: a.gender })), routes, routePoints: points, femaleBonus: tm.femaleBonus });
-    out.prelim = decorate(prelim);
-  }
-  const fin = findFinal(comp);
-  if (fin && prelim.length) {
-    const lineup = E.finalLineup(prelim, tm.qualifiers); out.lineup = lineup;
-    const events = (await listTeamEvents(db, compId)).map((e) => ({ athleteId: e.athleteId, round: e.roundId, route: String(e.routeIndex), type: e.type, t: e.t }));
-    const cfg = { top: tm.top, zone: tm.zone, penalty: tm.penalty, qualifiers: tm.qualifiers, rounds: (fin.rc.finalRounds || []).map((r) => ({ id: r.id, routes: r.routes.map(String) })) };
-    const fteams = lineup.map((l) => { const t = teams.find((x) => x.id === l.teamId); return { id: l.teamId, name: l.name, members: t ? t.members : [], prelimRank: l.prelimRank }; });
-    const final = E.teamFinal({ teams: fteams, events, cfg });
-    out.final = decorate(final);
-    out.overall = E.overallRanking(prelim, final);
-  } else out.overall = prelim.map((r) => ({ teamId: r.teamId, name: r.name, rank: r.rank, stage: 'prelim' }));
-  return out;
+  const rs = await ref.collection('results').doc('Q').get();
+  const teamEvents = await listTeamEvents(db, compId);
+  return E.computeBoard({ competition: comp, athletes, results: { Q: rs.exists ? rs.data() : { routes: {} } }, teams, teamEvents });
 }
 
 module.exports = { teamModeOf, listTeams, saveTeams, saveTeamMode, findFinal, submitTeamEvent, undoTeamEvent, adminAddTeamEvent, adminVoidTeamEvent, listTeamEvents, computeTeamStandings, UNDO_MS };

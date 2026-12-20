@@ -21,6 +21,7 @@ function mapAthleteNew(competition, reg) {
     name: reg.memberName || '', gender: toGenderZh(reg.gender || cf.gender || cf['性別'] || ''),
     team: base + (reg.isHonorary ? (base ? '・' : '') + '榮譽參賽' : ''),
     practiceGym: reg.practiceGym || '', honorary: !!reg.isHonorary,
+    regTeamName: String(cf.teamName || '').trim(), // 雙人賽：報名時填的隊名（員工建隊時當預設隊名；與建隊後的 teamName 分開存，不會被清除）
     registrationId: reg.id, categoryId: div ? div.id : null,
   };
 }
@@ -46,7 +47,7 @@ function writeOps(store, competition, regs, existing) {
   const ops = [];
   for (const reg of regs) {
     const a = mapAthleteNew(competition, reg); const ref = compRef(store, competition.compDocId).collection('athletes').doc(reg.id);
-    if (existing.has(reg.id)) ops.push({ kind: 'update', ref, data: { name: a.name, gender: a.gender, team: a.team, practiceGym: a.practiceGym, honorary: a.honorary, registrationId: a.registrationId, categoryId: a.categoryId } });
+    if (existing.has(reg.id)) ops.push({ kind: 'update', ref, data: { name: a.name, gender: a.gender, team: a.team, practiceGym: a.practiceGym, regTeamName: a.regTeamName, honorary: a.honorary, registrationId: a.registrationId, categoryId: a.categoryId } });
     else ops.push({ kind: 'set', ref, data: { ...a, bib: '', participation: { Q: { order: 0 } } } });
   }
   return ops;

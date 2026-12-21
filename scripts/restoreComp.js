@@ -38,7 +38,7 @@ async function listBackups() {
 
 async function waitReady(db) { // 還原／複製是非同步的：反覆讀取，直到不再回「資料庫還原中」（FAILED_PRECONDITION）
   for (let i = 0; i < 120; i++) {
-    try { await db.collection('competitions').doc('__ready_check__').get(); await db.collection('competitions').limit(1).get(); return; }
+    try { await db.collection('competitions').doc('readycheck').get(); await db.collection('competitions').limit(1).get(); return; }
     catch (e) { if (e && e.code !== 9 && !/restore|clone|not ready|UNAVAILABLE/i.test(String(e.message))) throw e; process.stdout.write('.'); await sleep(10000); }
   }
   throw new Error('臨時資料庫 20 分鐘內沒有準備好');

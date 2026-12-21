@@ -186,7 +186,6 @@ async function submitJudgeResult(db, { claims, categoryId, round, routeIndex, at
     if (expectMode && mode !== 'off' && expectMode !== mode) throw fail('MODE_CHANGED', mode === 'live' ? '已切換為正式計分，請重新整理頁面後再輸入（這一筆沒有送出）' : '目前是演練模式，請重新整理頁面（這一筆沒有送出）');
     const practice = mode === 'practice';
     const { routeCount, rc } = W.authorizeResultWrite({ comp: practice ? { ...comp, scoringOpen: true } : comp, actor: { kind: 'judge', assignments: seat.assignments }, categoryId, round, routeIndex, practice });
-    if (practice && rc.mode === 'teamfinal') throw fail('PRACTICE_NOT_SUPPORTED', '雙人隊決賽目前不支援演練');
     const as = await tx.get(cref.collection('athletes').doc(String(athleteId))); if (!as.exists) throw fail('ATHLETE_NOT_FOUND');
     const ath = as.data(); if (ath.categoryId !== categoryId || !(ath.participation && ath.participation[round])) throw fail('ATHLETE_NOT_IN_ROUND', '此選手不在這個組別／輪次');
     const target = { round, routeIndex, routeCount, athleteId };
@@ -232,7 +231,7 @@ async function judgeData(db, { claims }) {
     if (rc.mode === 'teamfinal') {
       const TS = require('./compTeamService');
       const teams = (await TS.listTeams(db, claims.compId)).map((t) => ({ id: t.id, name: t.name, members: t.members }));
-      const evs = (await TS.listTeamEvents(db, claims.compId)).map((e) => ({ id: e.id, athleteId: e.athleteId, roundId: e.roundId, routeIndex: e.routeIndex, type: e.type, t: e.t, mine: e.seatId === claims.seatId, serverAt: e.serverAt }));
+      const evs = (await TS.listTeamEvents(db, claims.compId, { practice: comp.scoringOpen !== true && comp.practiceOpen === true })).map((e) => ({ id: e.id, athleteId: e.athleteId, roundId: e.roundId, routeIndex: e.routeIndex, type: e.type, t: e.t, mine: e.seatId === claims.seatId, serverAt: e.serverAt }));
       teamExtra = { finalRounds: rc.finalRounds || [], teams, events: evs };
     }
     blocks.push({

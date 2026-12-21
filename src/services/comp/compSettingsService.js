@@ -13,7 +13,7 @@ const compRef = (db, id) => db.collection('competitions').doc(id);
 /** 清空演練成績（只刪 practiceResults，不碰正式成績）。 */
 async function clearPractice(db, { compId, actor }) {
   const cref = compRef(db, compId); const cs = await cref.get(); if (!cs.exists) throw fail('COMP_NOT_FOUND');
-  const docs = (await cref.collection('practiceResults').get()).docs;
+  const docs = [...(await cref.collection('practiceResults').get()).docs, ...(await cref.collection('practiceTeamEvents').get()).docs];
   for (let i = 0; i < docs.length; i += 400) { const b = db.batch(); docs.slice(i, i + 400).forEach((d) => b.delete(d.ref)); await b.commit(); }
   await cref.collection('audit').add({ type: 'practice.clear', at: new Date().toISOString(), by: actor && actor.id || null, byName: actor && actor.name || null, count: docs.length });
   return { cleared: docs.length };

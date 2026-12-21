@@ -184,6 +184,18 @@ router.post('/:id/team-events', ...wrap((db, req) => TS.adminAddTeamEvent(db, { 
 router.post('/:id/team-events/:eid/void', ...wrap((db, req) => TS.adminVoidTeamEvent(db, { compId: req.params.id, eventId: req.params.eid, reason: (req.body || {}).reason, actor: actorOf(req) }), 'comp.team_event_void'));
 
 router.put('/:id/settings', ...wrap((db, req) => Cfg.updateSettings(db, { compId: req.params.id, patch: req.body || {}, actor: actorOf(req) }), 'comp.settings'));
+// 對接狀態：這場計分賽事是否由紅石報名賽事對接？賽前 10 分鐘會不會自動切正式計分？
+router.get('/:id/link-status', ...wrap(async (db, req) => {
+  const main = require('../config/firebase').getDb();
+  const snap = await main.collection('competitions').where('compDocId', '==', req.params.id).get();
+  if (snap.empty) return { linked: false, reason: '沒有對接紅石報名賽事：不會自動切換，開賽前請手動按「正式計分」' };
+  const c = snap.docs[0].data(); const hasTime = /^\d{2}:\d{2}$/.test(c.eventStartTime || ''); const st = hasTime ? c.eventStartTime : '09:00';
+  const [hh, mm] = st.split(':').map(Number); const t = hh * 60 + mm - 10; const at = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+  const problems = [];
+  if (c.status !== 'open') problems.push(`紅石賽事狀態是「${c.status}」，只有「報名中（open）」才會自動切換`);
+  if (!c.eventDate) problems.push('紅石賽事沒有設定賽事日期'); if (!hasTime) problems.push('紅石賽事沒有填開賽時間，以預設 09:00 計算');
+  return { linked: true, name: c.name || '', eventDate: c.eventDate || null, eventStartTime: st, startTimeDefault: !hasTime, autoSwitchAt: c.eventDate ? `${c.eventDate} ${at}` : null, autoDoneAt: c.scoringAutoEnabledAt || null, redrockStatus: c.status, problems };
+}));
 router.post('/:id/practice/clear', ...wrap((db, req) => Cfg.clearPractice(db, { compId: req.params.id, actor: actorOf(req) }), 'comp.practice_clear'));
 router.put('/:id/categories', ...wrap((db, req) => Cfg.saveCategories(db, { compId: req.params.id, categories: (req.body || {}).categories, actor: actorOf(req) }), 'comp.categories'));
 

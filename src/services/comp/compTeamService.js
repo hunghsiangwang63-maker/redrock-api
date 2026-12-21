@@ -77,7 +77,11 @@ function findFinal(comp) {
 }
 
 /** 裁判送出決賽事件（失敗／ZONE／TOP）。clientId 相同＝同一筆（重送不重複）。 */
-async function submitTeamEvent(db, { claims, categoryId, round, routeIndex, athleteId, type, deviceTime, clientId }) {
+/** 目前計分模式（後端決定）：正式→teamEvents；演練→practiceTeamEvents（獨立區）；都沒開→off。 */
+const modeOf = (comp) => (comp.scoringOpen === true ? 'live' : comp.practiceOpen === true ? 'practice' : 'off');
+const evCol = (mode) => (mode === 'practice' ? 'practiceTeamEvents' : 'teamEvents');
+
+async function submitTeamEvent(db, { claims, categoryId, round, routeIndex, athleteId, type, deviceTime, clientId, expectMode }) {
   if (!EVENT_TYPES.includes(type)) throw fail('INVALID_TYPE', '事件類型不正確');
   if (!Number.isInteger(routeIndex) || routeIndex < 0) throw fail('INVALID_ROUTE');
   if (!isId(String(athleteId))) throw fail('INVALID_ATHLETE');
@@ -87,7 +91,10 @@ async function submitTeamEvent(db, { claims, categoryId, round, routeIndex, athl
     const comp = cs.data(); const seat = (comp.seats || []).find((s) => s.id === claims.seatId); if (!seat) throw fail('SEAT_NOT_FOUND');
     const ps = await tx.get(ref.collection('seatPrivate').doc(claims.seatId));
     if (!ps.exists || ps.data().version !== claims.ver || !ps.data().holder) throw fail('SEAT_REVOKED', '此席位已被改派或作廢，請重新登入');
-    const { rc } = W.authorizeResultWrite({ comp, actor: { kind: 'judge', assignments: seat.assignments }, categoryId, round, routeIndex });
+    const mode = modeOf(comp);
+    if (expectMode && mode !== 'off' && expectMode !== mode) throw fail('MODE_CHANGED', mode === 'live' ? '已切換為正式計分，請重新整理頁面後再輸入（這一筆沒有送出）' : '目前是演練模式，請重新整理頁面（這一筆沒有送出）');
+    const practice = mode === 'practice';
+    const { rc } = W.authorizeResultWrite({ comp: practice ? { ...comp, scoringOpen: true } : comp, actor: { kind: 'judge', assignments: seat.assignments }, categoryId, round, routeIndex, practice });
     if (rc.mode !== 'teamfinal') throw fail('NOT_TEAM_FINAL', '此輪次不是雙人隊決賽');
     const fr = finalRoundOf(rc, routeIndex); if (!fr) throw fail('ROUTE_NOT_IN_ROUND', '此路線不屬於任何決賽回合');
     const as = await tx.get(ref.collection('athletes').doc(String(athleteId))); if (!as.exists) throw fail('ATHLETE_NOT_FOUND');
@@ -95,13 +102,13 @@ async function submitTeamEvent(db, { claims, categoryId, round, routeIndex, athl
     const teams = await tx.get(ref.collection('teams')); const team = teams.docs.map((d) => ({ id: d.id, ...d.data() })).find((t) => (t.members || []).includes(String(athleteId)));
     if (!team) throw fail('NO_TEAM', '此選手尚未編入隊伍');
     const eid = clientId ? `e_${claims.seatId}_${clientId}` : `e${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const eref = ref.collection('teamEvents').doc(eid);
+    const eref = ref.collection(evCol(mode)).doc(eid);
     const ex = await tx.get(eref); if (ex.exists) return { event: { id: eid, ...ex.data() }, duplicate: true };
     const now = Date.now(); let t = Number(deviceTime); if (!isFinite(t) || Math.abs(t - now) > 10 * 60 * 1000) t = now; // 裝置時鐘離譜時改用伺服器時間
     const ev = { athleteId: String(athleteId), teamId: team.id, roundId: fr.id, routeIndex, type, t, serverAt: now, seatId: seat.id, seatLabel: seat.label, voided: false };
     tx.set(eref, ev);
-    tx.set(ref.collection('audit').doc(`te${now}_${Math.random().toString(36).slice(2, 7)}`), { type: 'teamEvent.judge', at: new Date(now).toISOString(), seatId: seat.id, seatLabel: seat.label, eventId: eid, athleteId: ev.athleteId, roundId: fr.id, routeIndex, eventType: type });
-    return { event: { id: eid, ...ev } };
+    if (!practice) tx.set(ref.collection('audit').doc(`te${now}_${Math.random().toString(36).slice(2, 7)}`), { type: 'teamEvent.judge', at: new Date(now).toISOString(), seatId: seat.id, seatLabel: seat.label, eventId: eid, athleteId: ev.athleteId, roundId: fr.id, routeIndex, eventType: type });
+    return { event: { id: eid, ...ev }, mode };
   });
 }
 
@@ -112,13 +119,13 @@ async function undoTeamEvent(db, { claims, eventId }) {
     const comp = cs.data(); const seat = (comp.seats || []).find((s) => s.id === claims.seatId); if (!seat) throw fail('SEAT_NOT_FOUND');
     const ps = await tx.get(ref.collection('seatPrivate').doc(claims.seatId));
     if (!ps.exists || ps.data().version !== claims.ver || !ps.data().holder) throw fail('SEAT_REVOKED', '此席位已被改派或作廢，請重新登入');
-    if (comp.scoringOpen !== true) throw fail('SCORING_CLOSED');
-    const eref = ref.collection('teamEvents').doc(String(eventId)); const es = await tx.get(eref); if (!es.exists) throw fail('EVENT_NOT_FOUND', '找不到這筆紀錄');
+    const mode = modeOf(comp); if (mode === 'off') throw fail('SCORING_CLOSED');
+    const eref = ref.collection(evCol(mode)).doc(String(eventId)); const es = await tx.get(eref); if (!es.exists) throw fail('EVENT_NOT_FOUND', '找不到這筆紀錄');
     const e = es.data(); if (e.seatId !== claims.seatId) throw fail('NOT_YOUR_EVENT', '只能撤銷自己這一席輸入的紀錄');
     if (e.voided) throw fail('ALREADY_VOIDED', '這筆已撤銷');
     if (Date.now() - e.serverAt > UNDO_MS) throw fail('UNDO_EXPIRED', '超過 3 分鐘，請洽管理員更正');
     tx.update(eref, { voided: true, voidedAt: Date.now(), voidedBy: `seat:${claims.seatId}` });
-    tx.set(ref.collection('audit').doc(`tu${Date.now()}_${Math.random().toString(36).slice(2, 7)}`), { type: 'teamEvent.undo', at: new Date().toISOString(), seatId: seat.id, seatLabel: seat.label, eventId: String(eventId) });
+    if (mode === 'live') tx.set(ref.collection('audit').doc(`tu${Date.now()}_${Math.random().toString(36).slice(2, 7)}`), { type: 'teamEvent.undo', at: new Date().toISOString(), seatId: seat.id, seatLabel: seat.label, eventId: String(eventId) });
     return { voided: true };
   });
 }
@@ -152,8 +159,8 @@ async function adminVoidTeamEvent(db, { compId, eventId, reason, actor }) {
   return { voided: true };
 }
 
-async function listTeamEvents(db, compId, { includeVoided = false } = {}) {
-  const snap = await cref(db, compId).collection('teamEvents').get();
+async function listTeamEvents(db, compId, { includeVoided = false, practice = false } = {}) {
+  const snap = await cref(db, compId).collection(practice ? 'practiceTeamEvents' : 'teamEvents').get();
   return snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => includeVoided || !e.voided).sort((a, b) => (a.t - b.t) || String(a.id).localeCompare(String(b.id)));
 }
 
@@ -172,4 +179,4 @@ async function computeTeamStandings(db, compId) {
   return E.computeBoard({ competition: comp, athletes, results: { Q: rs.exists ? rs.data() : { routes: {} } }, teams, teamEvents });
 }
 
-module.exports = { teamModeOf, listTeams, saveTeams, saveTeamMode, findFinal, submitTeamEvent, undoTeamEvent, adminAddTeamEvent, adminVoidTeamEvent, listTeamEvents, computeTeamStandings, UNDO_MS };
+module.exports = { modeOf, teamModeOf, listTeams, saveTeams, saveTeamMode, findFinal, submitTeamEvent, undoTeamEvent, adminAddTeamEvent, adminVoidTeamEvent, listTeamEvents, computeTeamStandings, UNDO_MS };

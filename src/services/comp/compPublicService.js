@@ -44,7 +44,7 @@ async function load(db, id, practice) {
     athletes, results, serverTime: Date.now(), ...(practice ? { practice: true } : {}),
     ...(c.teamMode && c.teamMode.enabled ? await (async () => {
       const tm = (await ref.collection('teams').get()).docs.map((d) => ({ id: d.id, name: d.data().name, members: d.data().members }));
-      const ev = (await ref.collection('teamEvents').get()).docs.map((d) => d.data()).filter((e) => !e.voided).map((e) => ({ athleteId: e.athleteId, roundId: e.roundId, routeIndex: e.routeIndex, type: e.type, t: e.t }));
+      const ev = (await ref.collection(practice ? 'practiceTeamEvents' : 'teamEvents').get()).docs.map((d) => d.data()).filter((e) => !e.voided).map((e) => ({ athleteId: e.athleteId, roundId: e.roundId, routeIndex: e.routeIndex, type: e.type, t: e.t }));
       return { teamMode: c.teamMode, teams: tm, teamEvents: ev };
     })() : {}),
   };

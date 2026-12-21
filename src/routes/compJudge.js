@@ -58,7 +58,7 @@ router.get('/:id/time', requireMerged, (req, res) => res.json({ now: Date.now() 
 router.post('/:id/team-event', requireMerged, resultLimiter, async (req, res) => {
   try {
     const claims = claimsOf(req, req.params.id); const b = req.body || {};
-    res.json(await TS.submitTeamEvent(getCompStore(), { claims, categoryId: b.categoryId, round: b.round, routeIndex: Number(b.routeIndex), athleteId: b.athleteId, type: b.type, deviceTime: b.deviceTime, clientId: b.clientId }));
+    res.json(await TS.submitTeamEvent(getCompStore(), { claims, categoryId: b.categoryId, round: b.round, routeIndex: Number(b.routeIndex), athleteId: b.athleteId, type: b.type, deviceTime: b.deviceTime, clientId: b.clientId, expectMode: b.expectMode }));
   } catch (e) { send(res, e); }
 });
 router.post('/:id/team-event/:eid/undo', requireMerged, resultLimiter, async (req, res) => {

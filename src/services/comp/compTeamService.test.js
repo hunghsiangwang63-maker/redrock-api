@@ -135,3 +135,20 @@ test('裁判資料：決賽區塊含隊伍與事件；觀眾資料含隊伍但�
   const pub = await P.getCompetition(db, 'c');
   assert.equal(pub.teams.length, 2); assert.equal(pub.teamEvents.length, 1); assert.equal(pub.teamMode.enabled, true);
 });
+
+test('雙人隊決賽演練：事件寫 practiceTeamEvents、不動正式 teamEvents、不寫稽核；撤銷可用；切正式後 expectMode 擋下', async () => {
+  const db = mk(); await T.saveTeams(db, { compId: 'c', teams: [{ id: 'tA', name: 'A隊', members: ['a1', 'a2'] }], actor });
+  const comp = () => db.store.get('competitions/c');
+  Object.assign(comp(), { scoringOpen: false, practiceOpen: true });
+  const r = await sub(db, { routeIndex: 1, athleteId: 'a1', type: 'fail', clientId: 'x1', expectMode: 'practice' });
+  assert.equal(r.mode, 'practice');
+  assert.ok(db.store.has(`competitions/c/practiceTeamEvents/${r.event.id}`));
+  assert.equal([...db.store.keys()].filter((k) => k.includes('/teamEvents/')).length, 0);
+  assert.equal([...db.store.keys()].filter((k) => k.includes('/audit/') && k.includes('/te')).length, 0);
+  assert.equal((await T.listTeamEvents(db, 'c', { practice: true })).length, 1); assert.equal((await T.listTeamEvents(db, 'c')).length, 0);
+  assert.deepEqual(await T.undoTeamEvent(db, { claims, eventId: r.event.id }), { voided: true });
+  Object.assign(comp(), { scoringOpen: true, practiceOpen: false });
+  assert.equal(await code(sub(db, { routeIndex: 1, athleteId: 'a1', type: 'fail', clientId: 'x2', expectMode: 'practice' })), 'MODE_CHANGED');
+  const r2 = await sub(db, { routeIndex: 1, athleteId: 'a1', type: 'fail', clientId: 'x3', expectMode: 'live' });
+  assert.ok(db.store.has(`competitions/c/teamEvents/${r2.event.id}`));
+});

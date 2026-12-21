@@ -166,7 +166,7 @@ const resendParentWaiverLink = async (memberId, staffId) => {
 // 呼叫既有的 signWaiver() 與 fallTestService.signConsent()，各自只在「這份還沒簽過」時才寫入，
 // 讓「兩份都缺」「員工只退回其中一份」兩種情況都能用同一個端點正確處理。
 const signEntryDocs = async ({
-  memberId, memberName, isMinor, isChildAccount, signatureData,
+  memberId, memberName, isMinor, isChildAccount, signatureData, childSignatureData,
   parentEmail, parentName, parentPhone, parentRelation,
   watchPercent, agreedParagraphs, staffId, ip,
 }) => {
@@ -203,6 +203,14 @@ const signEntryDocs = async ({
   let fallTestResult = null;
   if (needsFallTest) {
     fallTestResult = await fallTestService.signConsent({ memberId, signatureData, watchPercent, agreedParagraphs, isMinor });
+  }
+
+  // 子會員「小朋友自己的簽名」（保險要保書的被保險人簽名欄用；與家長代簽的簽名分開存，只有這次簽署有附才寫入，不補舊資料）
+  if (childSignatureData && isChildAccount) {
+    try {
+      const childSignatureUrl = await uploadSignature(memberId, 'child', childSignatureData);
+      await db.collection(COLLECTIONS.WAIVERS).doc(memberId).set({ childSignatureUrl, childSignedAt: new Date() }, { merge: true });
+    } catch (e) { console.error('[入場文件簽署] 小朋友簽名存檔失敗（不影響簽署）:', e.message); }
   }
 
   // 兩份各自的寫入內部都已各自呼叫過 maybeSendParentSignEmail（沿用既有機制，冪等、

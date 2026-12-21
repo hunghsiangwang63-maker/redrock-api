@@ -1303,6 +1303,8 @@ router.post('/:id/entry-docs/sign',
 
       const member = await memberService.getMember(memberId);
       const { signatureData, parentEmail: rawParentEmail, parentName, parentPhone, parentRelation, watchPercent, agreedParagraphs } = req.body;
+      // 子會員（小孩由家長代簽）可另外附「小朋友自己的簽名」（保險要保書用；選填，只收子會員）
+      const childSignatureData = member.isChildAccount && typeof req.body.childSignatureData === 'string' && req.body.childSignatureData.startsWith('data:image/') ? req.body.childSignatureData : null;
 
       // 子會員：自動帶入父會員 Email，不需另外填寫（與 /waiver/sign 一致）
       let parentEmail = rawParentEmail;
@@ -1317,7 +1319,7 @@ router.post('/:id/entry-docs/sign',
       const result = await waiverService.signEntryDocs({
         memberId, memberName: member.name, isMinor: member.isMinor,
         isChildAccount: member.isChildAccount || false,
-        signatureData, parentEmail, parentName, parentPhone, parentRelation,
+        signatureData, childSignatureData, parentEmail, parentName, parentPhone, parentRelation,
         watchPercent, agreedParagraphs,
         staffId: req.staff?.id || null,
         ip: req.ip,

@@ -199,9 +199,9 @@ async function submitJudgeResult(db, { claims, categoryId, round, routeIndex, at
       if (payload.undoLast) arr.pop();
       else if (typeof payload.append === 'number') arr.push(payload.append);
       else if (Array.isArray(payload.appendMany) || payload.pop != null) {
-        // 暫存後一次送出：先復原最後 pop 筆已登記的嘗試，再附加 appendMany（皆在同一個交易內）
+        // 暫存後一次送出：先復原最後 pop 筆已登記的嘗試，再附加 appendMany（皆在同一個交易內）；每次送出最多附加 1 次嘗試（2026-12-21）
         const k = Number(payload.pop || 0); const add = Array.isArray(payload.appendMany) ? payload.appendMany : [];
-        if (!Number.isInteger(k) || k < 0 || k > arr.length || add.length > 20 || (!k && !add.length)) throw fail('INVALID_RESULT');
+        if (!Number.isInteger(k) || k < 0 || k > arr.length || add.length > 1 || (!k && !add.length)) throw fail('INVALID_RESULT');
         for (let i = 0; i < k; i++) arr.pop();
         for (const v of add) { if (typeof v !== 'number') throw fail('INVALID_RESULT'); arr.push(v); }
       } else throw fail('INVALID_RESULT');

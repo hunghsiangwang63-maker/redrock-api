@@ -99,11 +99,13 @@ test('Spider：附加嘗試與復原上一次（交易內讀後改）', async ()
   await sp({ undoLast: true });
   assert.deepEqual(db.store.get('competitions/c/results/F').routes[2].a2, [0, 20]);
   assert.equal(await code(sp({ foo: 1 })), 'INVALID_RESULT');
-  // 暫存後一次送出：先復原最後 1 筆，再附加多筆（同一個交易）
-  await sp({ pop: 1, appendMany: [0, 0, 45] });
-  assert.deepEqual(db.store.get('competitions/c/results/F').routes[2].a2, [0, 0, 0, 45]);
+  // 暫存後一次送出：先復原最後 1 筆，再附加 1 筆（同一個交易）；每次送出最多附加 1 次嘗試（2026-12-21）
+  await sp({ pop: 1, appendMany: [45] });
+  assert.deepEqual(db.store.get('competitions/c/results/F').routes[2].a2, [0, 45]);
+  assert.equal(await code(sp({ appendMany: [0, 0, 45] })), 'INVALID_RESULT');   // 一次送出多次嘗試 → 拒絕
+  assert.deepEqual(db.store.get('competitions/c/results/F').routes[2].a2, [0, 45]);   // 沒有被寫入
   await sp({ appendMany: [10] });
-  assert.deepEqual(db.store.get('competitions/c/results/F').routes[2].a2, [0, 0, 0, 45, 10]);
+  assert.deepEqual(db.store.get('competitions/c/results/F').routes[2].a2, [0, 45, 10]);
   assert.equal(await code(sp({ pop: 99 })), 'INVALID_RESULT');          // 復原筆數超過已登記
   assert.equal(await code(sp({ appendMany: [] })), 'INVALID_RESULT');   // 什麼都沒改
   assert.equal(await code(sp({ appendMany: ['x'] })), 'INVALID_RESULT');

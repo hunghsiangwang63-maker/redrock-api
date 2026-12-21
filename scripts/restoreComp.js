@@ -36,12 +36,16 @@ async function listBackups() {
   out.forEach((b) => console.log(`  ${b.name.split('/').pop()}   備份時間(UTC) ${b.snapshotTime}   保留到 ${b.expireTime.slice(0, 10)}`));
 }
 
-async function waitReady(db) { // 還原／複製是非同步的：反覆讀取，直到不再回「資料庫還原中」（FAILED_PRECONDITION）
-  for (let i = 0; i < 120; i++) {
-    try { await db.collection('competitions').doc('readycheck').get(); await db.collection('competitions').limit(1).get(); return; }
-    catch (e) { if (e && e.code !== 9 && !/restore|clone|not ready|UNAVAILABLE/i.test(String(e.message))) throw e; process.stdout.write('.'); await sleep(10000); }
+async function waitReady(db, id) { // 還原／複製是非同步的：直接讀「要還原的那場賽事」，遇到「還原中」（FAILED_PRECONDITION）就等
+  const isBusy = (e) => e && (e.code === 9 || /restore|clone|not ready|UNAVAILABLE|undergoing/i.test(String(e.message)));
+  for (let i = 0; i < 150; i++) {
+    try { const ref = db.collection('competitions').doc(id); await ref.get(); await ref.listCollections(); await db.collection('competitions').limit(1).get(); return; }
+    catch (e) { if (!isBusy(e)) throw e; process.stdout.write('.'); await sleep(10000); }
   }
-  throw new Error('臨時資料庫 20 分鐘內沒有準備好');
+  throw new Error('臨時資料庫 25 分鐘內沒有準備好');
+}
+async function withRetry(fn) { // 讀取過程中若又遇到「還原中」，等一下再重試（最多約 10 分鐘）
+  for (let i = 0; ; i++) { try { return await fn(); } catch (e) { const busy = e && (e.code === 9 || /undergoing a restore|restore/i.test(String(e.message))); if (!busy || i >= 60) throw e; process.stdout.write('~'); await sleep(10000); } }
 }
 async function deleteCollection(db, col) { const docs = (await col.get()).docs; for (let i = 0; i < docs.length; i += 400) { const b = db.batch(); docs.slice(i, i + 400).forEach((d) => b.delete(col.doc(d.id))); await b.commit(); } return docs.length; }
 async function readTree(ref) { // 讀出一個文件與全部子集合（遞迴）
@@ -70,8 +74,8 @@ async function removeLive(db, ref) { for (const c of await ref.listCollections()
   try {
     if (backup) { const name = backup.includes('/') ? backup : `projects/${PROJECT}/locations/asia-east1/backups/${backup}`; cli(['firestore:databases:restore', '-d', tempId, '-b', name]); }
     else cli(['firestore:databases:clone', `projects/${PROJECT}/databases/${LIVE_DB}`, tempId, '--snapshot-time', new Date(time).toISOString()]);
-    created = true; console.log(`已建立臨時資料庫 ${tempId}，等待就緒`); const tmp = getFirestore(admin.app(), tempId); await waitReady(tmp); console.log('\n臨時資料庫就緒');
-    const node = await readTree(tmp.collection('competitions').doc(compId));
+    created = true; console.log(`已建立臨時資料庫 ${tempId}，等待就緒`); const tmp = getFirestore(admin.app(), tempId); await waitReady(tmp, compId); console.log('\n臨時資料庫就緒');
+    const node = await withRetry(() => readTree(tmp.collection('competitions').doc(compId)));
     if (!node) { const ids = (await tmp.collection('competitions').get()).docs.map((d) => `${d.id}（${(d.data().meta || {}).name || ''}）`); throw new Error(`該來源裡沒有賽事 ${compId}。該來源有的賽事：${ids.join('、') || '（無）'}`); }
     const name = (node.data.meta && node.data.meta.name) || ''; const subs = Object.entries(node.subs).map(([k, v]) => `${k} ${v.length}`).join('、');
     console.log(`找到賽事「${name}」，共 ${count(node)} 份文件（${subs || '無子資料'}）`);

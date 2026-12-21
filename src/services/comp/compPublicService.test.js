@@ -19,3 +19,18 @@ test('單場：最小資料（無 registrationId／個資／席位／管理員�
   P.clearCache(); await assert.rejects(P.getCompetition(db, 'h'), (e) => e.code === 'COMP_NOT_FOUND');
   await assert.rejects(P.getCompetition(db, 'zz'), (e) => e.code === 'COMP_NOT_FOUND');
 });
+
+test('演練觀眾資料：只有演練開放才給、讀 practiceResults、不含正式成績', async () => {
+  const { makeDb } = require('./fakeDb');
+  const db = makeDb({
+    'competitions/p': { status: 'live', scoringOpen: false, practiceOpen: true, meta: { name: 'T' }, categories: [], listed: true },
+    'competitions/p/athletes/a1': { name: '甲', categoryId: 'c1', participation: { Q: { order: 1 } } },
+    'competitions/p/results/Q': { routes: { 0: { a1: { top: true } } } },
+    'competitions/p/practiceResults/Q': { routes: { 0: { a1: { zone: true } } } },
+  });
+  P.clearCache();
+  const r = await P.getPracticeCompetition(db, 'p');
+  assert.equal(r.practice, true); assert.deepEqual(r.results.Q.routes[0].a1, { zone: true });
+  db.store.get('competitions/p').practiceOpen = false; P.clearCache();
+  await assert.rejects(P.getPracticeCompetition(db, 'p'), (e) => e.code === 'PRACTICE_CLOSED');
+});

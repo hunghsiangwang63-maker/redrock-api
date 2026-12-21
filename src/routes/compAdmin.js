@@ -192,7 +192,7 @@ router.get('/:id/link-status', ...wrap(async (db, req) => {
   const c = snap.docs[0].data(); const hasTime = /^\d{2}:\d{2}$/.test(c.eventStartTime || ''); const st = hasTime ? c.eventStartTime : '09:00';
   const [hh, mm] = st.split(':').map(Number); const t = hh * 60 + mm - 10; const at = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
   const problems = [];
-  if (c.status !== 'open') problems.push(`紅石賽事狀態是「${c.status}」，只有「報名中（open）」才會自動切換`);
+  if (c.status !== 'open') problems.push(`紅石賽事狀態是「${c.status}」（已結束／關閉），只有「進行中、尚未結束（open）」的賽事才會自動切換`);
   if (!c.eventDate) problems.push('紅石賽事沒有設定賽事日期'); if (!hasTime) problems.push('紅石賽事沒有填開賽時間，以預設 09:00 計算');
   return { linked: true, name: c.name || '', eventDate: c.eventDate || null, eventStartTime: st, startTimeDefault: !hasTime, autoSwitchAt: c.eventDate ? `${c.eventDate} ${at}` : null, autoDoneAt: c.scoringAutoEnabledAt || null, redrockStatus: c.status, problems };
 }));

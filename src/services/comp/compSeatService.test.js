@@ -178,3 +178,27 @@ test('演練模式：寫到獨立 practiceResults、不動正式成績；切換�
   assert.equal(db.store.get('competitions/c/results/Q').routes[0].a1.topAttempts, 1);
   assert.equal((await S.judgeData(db, { claims })).comp.mode, 'live');
 });
+
+
+test('大亂鬥：每次送出最多比目前多 1 次嘗試（後端把關）；撤銷（減少）可以', async () => {
+  const db = makeDb({
+    'competitions/c': { status: 'live', scoringOpen: true, seats: [], managers: [], categories: [{ id: 'c1', name: 'A', rounds: { Q: { enabled: true, mode: 'rumble', defaultPoints: 1000, routes: routes(10) }, S: { enabled: false }, F: { enabled: false } } }] },
+    'competitions/c/athletes/a1': { categoryId: 'c1', name: '甲', participation: { Q: { order: 1 } } },
+  });
+  await S.saveSeats(db, { compId: 'c', seats: [{ label: '裁判1', assignments: [{ categoryId: 'c1', round: 'Q', fromRoute: 1, toRoute: 10 }] }], actor });
+  const claims = S.verifyJudgeToken(jwt, (await S.loginCode(db, jwt, { compId: 'c', code: (await S.issueCode(db, { compId: 'c', seatId: 's1', actor })).code })).token);
+  const send = (payload) => S.submitJudgeResult(db, { claims, categoryId: 'c1', round: 'Q', routeIndex: 0, athleteId: 'a1', payload, FieldValue: FV });
+  const cur = () => db.store.get('competitions/c/results/Q').routes[0].a1;
+  assert.equal(await code(send({ fails: 3, completed: false })), 'ATTEMPTS_LIMIT');          // 第一次就一口氣 3 次 → 拒絕
+  await send({ fails: 1, completed: false });                                                    // +1 OK
+  await send({ fails: 2, completed: false });                                                    // +1 OK
+  assert.equal(await code(send({ fails: 4, completed: false })), 'ATTEMPTS_LIMIT');          // 2 → 4 → 拒絕
+  assert.deepEqual(cur(), { fails: 2, completed: false });                                       // 被拒絕的沒有寫入
+  assert.equal(await code(send({ fails: 3, completed: true })), 'ATTEMPTS_LIMIT');           // 嘗試 2 → 4（失敗 3 次後完攀）→ 拒絕
+  await send({ fails: 2, completed: true });                                                     // 直接完攀＝第 3 次嘗試 OK
+  assert.deepEqual(cur(), { fails: 2, completed: true });
+  await send({ fails: 2, completed: false });                                                    // 撤銷完攀（減少）OK
+  await send({ fails: 1, completed: false });                                                    // 撤銷一次嘗試（減少）OK
+  await send({ fails: 0, completed: false });
+  await send({ fails: 0, completed: true });                                                     // 第一次就完攀 OK
+});

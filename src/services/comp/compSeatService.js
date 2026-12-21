@@ -207,6 +207,14 @@ async function submitJudgeResult(db, { claims, categoryId, round, routeIndex, at
       } else throw fail('INVALID_RESULT');
       body = arr;
     }
+    if (rc.mode === 'rumble' && payload && typeof payload === 'object' && !Array.isArray(payload)) {
+      // 大亂鬥：每次送出最多比目前登記的多 1 次嘗試（嘗試數＝失敗次數＋完攀的那一次）。用「交易外」的讀取比對舊值：不加鎖，
+      // 才不會讓同一輪多位裁判同時送出時互相等待（同一格的連續兩次極快送出理論上可能都通過，實務上是同一位裁判逐次操作，可接受）。
+      const rs0 = await resRef.get();
+      const prev = (rs0.exists && rs0.data().routes && rs0.data().routes[routeIndex] && rs0.data().routes[routeIndex][athleteId]) || {};
+      const attempts = (v) => (v && Number.isFinite(Number(v.fails)) ? Number(v.fails) : 0) + (v && v.completed ? 1 : 0);
+      if (attempts(payload) - attempts(prev) > 1) throw fail('ATTEMPTS_LIMIT', '每次送出只能登記一次嘗試（請重新整理頁面後再輸入）');
+    }
     const built = W.buildResult(rc.mode, target, body);
     // IFSC／Rumble 是整格覆寫，不需要先讀：用 set merge 只寫這一格（文件不存在也會建立），避免所有裁判在同一份成績文件上互相等待
     tx.set(resRef, { routes: { [routeIndex]: { [athleteId]: built.value } } }, { merge: true });

@@ -78,7 +78,7 @@ const buildResultDeletePath = (t) => { checkTarget(t); return resultPath(t.route
  *   actor：{ kind:'manager' } 或 { kind:'judge', assignments:[{categoryId,round,fromRoute,toRoute}] }（路線序 1 起算，含兩端）
  *   回傳該輪路線數（供 checkTarget 用）。
  */
-function authorizeResultWrite({ comp, actor, categoryId, round, routeIndex }) {
+function authorizeResultWrite({ comp, actor, categoryId, round, routeIndex, practice }) {
   if (!comp) throw fail('COMP_NOT_FOUND');
   if (comp.status === 'ended' && actor.kind !== 'manager') throw fail('COMP_ENDED');
   const cat = (comp.categories || []).find((c) => c.id === categoryId);
@@ -89,7 +89,7 @@ function authorizeResultWrite({ comp, actor, categoryId, round, routeIndex }) {
   if (actor.kind === 'manager') return { routeCount, rc };
   if (actor.kind !== 'judge') throw fail('FORBIDDEN');
   if (comp.scoringOpen !== true) throw fail('SCORING_CLOSED');
-  if (rc.finished) throw fail('ROUND_FINISHED');
+  if (rc.finished && !practice) throw fail('ROUND_FINISHED'); // 演練不受「輪次已結賽」限制
   const n = routeIndex + 1;
   const ok = (actor.assignments || []).some((a) => a.categoryId === categoryId && a.round === round && n >= a.fromRoute && n <= a.toRoute);
   if (!ok) throw fail('NOT_ASSIGNED', '此路線不在您的指派範圍');

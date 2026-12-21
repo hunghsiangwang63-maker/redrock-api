@@ -11,7 +11,7 @@ const T = require('../services/comp/compSeatService');
 
 const router = express.Router();
 const send = (res, e) => {
-  if (e && e.code && /^[A-Z_]+$/.test(e.code)) return res.status(e.code === 'COMP_NOT_FOUND' ? 404 : ['INVALID_TOKEN', 'SEAT_REVOKED'].includes(e.code) ? 401 : 400).json({ error: e.code, message: e.message });
+  if (e && e.code && /^[A-Z_]+$/.test(e.code)) return res.status(e.code === 'COMP_NOT_FOUND' ? 404 : ['INVALID_TOKEN', 'SEAT_REVOKED'].includes(e.code) ? 401 : e.code === 'MODE_CHANGED' ? 409 : 400).json({ error: e.code, message: e.message });
   console.error('[compJudge]', e); return res.status(500).json({ error: 'SERVER_ERROR', message: '伺服器錯誤' });
 };
 // 代碼猜測限流：每個 IP 每 15 分鐘 20 次
@@ -20,6 +20,9 @@ const codeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeade
 
 router.post('/:id/login-code', requireMerged, codeLimiter, async (req, res) => {
   try { res.json(await T.loginCode(getCompStore(), jwt, { compId: req.params.id, code: (req.body || {}).code })); } catch (e) { send(res, e); }
+});
+router.get('/my-active', requireMerged, authenticateMember, async (req, res) => {
+  try { res.json({ items: await T.myActiveSeats(getCompStore(), { memberId: req.member.id }) }); } catch (e) { send(res, e); }
 });
 router.get('/:id/my-seats', requireMerged, authenticateMember, async (req, res) => {
   try { res.json(await T.mySeats(getCompStore(), { compId: req.params.id, memberId: req.member.id })); } catch (e) { send(res, e); }
@@ -44,7 +47,7 @@ router.put('/:id/result', requireMerged, resultLimiter, async (req, res) => {
     const claims = T.verifyJudgeToken(jwt, token);
     if (claims.compId !== req.params.id) return res.status(403).json({ error: 'WRONG_COMP', message: '憑證與賽事不符' });
     const b = req.body || {};
-    res.json(await T.submitJudgeResult(getCompStore(), { claims, categoryId: b.categoryId, round: b.round, routeIndex: Number(b.routeIndex), athleteId: b.athleteId, payload: b.payload, FieldValue: require('firebase-admin').firestore.FieldValue }));
+    res.json(await T.submitJudgeResult(getCompStore(), { claims, categoryId: b.categoryId, round: b.round, routeIndex: Number(b.routeIndex), athleteId: b.athleteId, payload: b.payload, expectMode: b.expectMode, FieldValue: require('firebase-admin').firestore.FieldValue }));
   } catch (e) { send(res, e); }
 });
 

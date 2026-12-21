@@ -112,6 +112,24 @@ async function mySeats(db, { compId, memberId }) {
   return { comp: { name: (comp.meta && comp.meta.name) || '' }, seats: out };
 }
 
+/** 這位會員目前「可計分」的賽事席位（首頁入口用）：賽事未結束且正式計分或演練開放中，列出他持有的席位。 */
+async function myActiveSeats(db, { memberId }) {
+  const snaps = (await db.collection('competitions').get()).docs.filter((d) => d.data().status !== 'ended');
+  const out = [];
+  for (const d of snaps) {
+    const comp = d.data(); const mode = comp.scoringOpen === true ? 'live' : (comp.practiceOpen === true ? 'practice' : 'off');
+    if (mode === 'off') continue;
+    const seats = [];
+    for (const seat of comp.seats || []) {
+      if (!seat.held) continue;
+      const ps = await privRef(db, d.id, seat.id).get(); const p = ps.exists ? ps.data() : null;
+      if (p && p.holder && p.holder.type === 'member' && p.holder.memberId === memberId) seats.push({ id: seat.id, label: seat.label });
+    }
+    if (seats.length) out.push({ compId: d.id, name: (comp.meta && comp.meta.name) || '', mode, seats });
+  }
+  return out;
+}
+
 /** 簽發裁判憑證（JWT）：會員持有者呼叫（memberId 必須就是持有人）。 */
 function signJudgeToken(jwt, { compId, seatId, version, holderType }) {
   return jwt.sign({ type: 'compjudge', compId, seatId, ver: version, holder: holderType }, secret(), { expiresIn: '12h' });
@@ -157,17 +175,22 @@ async function loginCode(db, jwt, { compId, code }) {
  * 裁判送出成績（走後端）：驗證憑證版本與席位目前範圍後寫入，並記錄 seatId（稽核可追溯誰輸入）。
  * spider 模式 payload 可為 { append: 分數 }、{ undoLast: true } 或 { pop: 復原筆數, appendMany: [分數…] }（在交易內讀後改，避免兩次輸入互蓋）；其他模式為完整成績物件。
  */
-async function submitJudgeResult(db, { claims, categoryId, round, routeIndex, athleteId, payload, FieldValue }) {
+async function submitJudgeResult(db, { claims, categoryId, round, routeIndex, athleteId, payload, FieldValue, expectMode }) {
   return db.runTransaction(async (tx) => {
     const cref = compRefOf(db, claims.compId); const cs = await tx.get(cref); if (!cs.exists) throw fail('COMP_NOT_FOUND');
     const comp = cs.data(); const seat = (comp.seats || []).find((s) => s.id === claims.seatId); if (!seat) throw fail('SEAT_NOT_FOUND');
     const ps = await tx.get(privRef(db, claims.compId, claims.seatId));
     if (!ps.exists || ps.data().version !== claims.ver || !ps.data().holder) throw fail('SEAT_REVOKED', '此席位已被改派或作廢，請重新登入');
-    const { routeCount, rc } = W.authorizeResultWrite({ comp, actor: { kind: 'judge', assignments: seat.assignments }, categoryId, round, routeIndex });
+    // 計分模式（後端決定）：正式計分開放→正式；否則演練開放→演練（寫入獨立的 practiceResults）；都沒開→拒絕。
+    const mode = comp.scoringOpen === true ? 'live' : (comp.practiceOpen === true ? 'practice' : 'off');
+    if (expectMode && mode !== 'off' && expectMode !== mode) throw fail('MODE_CHANGED', mode === 'live' ? '已切換為正式計分，請重新整理頁面後再輸入（這一筆沒有送出）' : '目前是演練模式，請重新整理頁面（這一筆沒有送出）');
+    const practice = mode === 'practice';
+    const { routeCount, rc } = W.authorizeResultWrite({ comp: practice ? { ...comp, scoringOpen: true } : comp, actor: { kind: 'judge', assignments: seat.assignments }, categoryId, round, routeIndex, practice });
+    if (practice && rc.mode === 'teamfinal') throw fail('PRACTICE_NOT_SUPPORTED', '雙人隊決賽目前不支援演練');
     const as = await tx.get(cref.collection('athletes').doc(String(athleteId))); if (!as.exists) throw fail('ATHLETE_NOT_FOUND');
     const ath = as.data(); if (ath.categoryId !== categoryId || !(ath.participation && ath.participation[round])) throw fail('ATHLETE_NOT_IN_ROUND', '此選手不在這個組別／輪次');
     const target = { round, routeIndex, routeCount, athleteId };
-    const resRef = cref.collection('results').doc(round);
+    const resRef = cref.collection(practice ? 'practiceResults' : 'results').doc(round);
     let body = payload; let cur = null;
     if (rc.mode === 'spider' && payload && typeof payload === 'object' && !Array.isArray(payload)) {
       // Spider 要附加／復原上一次：必須在交易內讀出目前的嘗試陣列
@@ -188,8 +211,8 @@ async function submitJudgeResult(db, { claims, categoryId, round, routeIndex, at
     const built = W.buildResult(rc.mode, target, body);
     // IFSC／Rumble 是整格覆寫，不需要先讀：用 set merge 只寫這一格（文件不存在也會建立），避免所有裁判在同一份成績文件上互相等待
     tx.set(resRef, { routes: { [routeIndex]: { [athleteId]: built.value } } }, { merge: true });
-    tx.set(cref.collection('audit').doc(`j${Date.now()}_${Math.random().toString(36).slice(2, 7)}`), { type: 'result.judge', at: new Date().toISOString(), seatId: seat.id, seatLabel: seat.label, holderType: claims.holder, categoryId, round, routeIndex, athleteId, before: cur, after: built.value });
-    return { after: built.value };
+    if (!practice) tx.set(cref.collection('audit').doc(`j${Date.now()}_${Math.random().toString(36).slice(2, 7)}`), { type: 'result.judge', at: new Date().toISOString(), seatId: seat.id, seatLabel: seat.label, holderType: claims.holder, categoryId, round, routeIndex, athleteId, before: cur, after: built.value });
+    return { after: built.value, mode };
   });
 }
 
@@ -203,7 +226,7 @@ async function judgeData(db, { claims }) {
   const blocks = [];
   for (const a of seat.assignments || []) {
     const cat = (comp.categories || []).find((c) => c.id === a.categoryId); const rc = cat && cat.rounds && cat.rounds[a.round]; if (!rc || !rc.enabled) continue;
-    const rs = await cref.collection('results').doc(a.round).get(); const routes = (rs.exists && rs.data().routes) || {};
+    const rs = await cref.collection(comp.scoringOpen !== true && comp.practiceOpen === true ? 'practiceResults' : 'results').doc(a.round).get(); const routes = (rs.exists && rs.data().routes) || {};
     const results = {}; for (let n = a.fromRoute; n <= a.toRoute; n++) results[n - 1] = routes[n - 1] || {};
     let teamExtra = {};
     if (rc.mode === 'teamfinal') {
@@ -220,7 +243,7 @@ async function judgeData(db, { claims }) {
       results,
     });
   }
-  return { seat: { id: seat.id, label: seat.label }, comp: { name: (comp.meta && comp.meta.name) || '', status: comp.status, scoringOpen: !!comp.scoringOpen, teamMode: !!(comp.teamMode && comp.teamMode.enabled) }, blocks };
+  return { seat: { id: seat.id, label: seat.label }, comp: { name: (comp.meta && comp.meta.name) || '', status: comp.status, scoringOpen: !!comp.scoringOpen, practiceOpen: !!comp.practiceOpen, mode: comp.scoringOpen === true ? 'live' : (comp.practiceOpen === true ? 'practice' : 'off'), teamMode: !!(comp.teamMode && comp.teamMode.enabled) }, blocks };
 }
 
 /** 指派賽事管理員（只有總管理者／館長可改；staff 必須存在且啟用）。lookupStaff(id) → {id,name,isActive}|null。 */
@@ -236,4 +259,4 @@ async function setManagers(db, { compId, staffIds, actor, lookupStaff }) {
   return { managers };
 }
 
-module.exports = { validateSeats, saveSeats, assignMember, issueCode, revokeSeat, loginMember, mySeats, loginCode, verifyJudgeToken, signJudgeToken, submitJudgeResult, judgeData, setManagers, hashCode, normCode, CODE_LEN };
+module.exports = { myActiveSeats, validateSeats, saveSeats, assignMember, issueCode, revokeSeat, loginMember, mySeats, loginCode, verifyJudgeToken, signJudgeToken, submitJudgeResult, judgeData, setManagers, hashCode, normCode, CODE_LEN };

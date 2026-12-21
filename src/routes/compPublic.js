@@ -10,7 +10,7 @@ const L = require('../services/comp/compLiveCache');
 // 現場常多人共用同一個場館 Wi-Fi（同一個對外 IP），成績表讀的是記憶體快取、成本很低，所以這條限流放寬
 const liveLimiter = rateLimit({ windowMs: 60 * 1000, max: 30000, standardHeaders: true, legacyHeaders: false, message: { error: 'RATE_LIMITED', message: '請求過於頻繁，請稍後再試' } });
 const limiter = rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false, message: { error: 'RATE_LIMITED', message: '請求過於頻繁，請稍後再試' } });
-const send = (res, e) => (e && e.code === 'COMP_NOT_FOUND' ? res.status(404).json({ error: e.code, message: e.message }) : (console.error('[compPublic]', e), res.status(500).json({ error: 'SERVER_ERROR', message: '伺服器錯誤' })));
+const send = (res, e) => (e && e.code === 'PRACTICE_CLOSED' ? res.status(403).json({ error: e.code, message: e.message }) : e && e.code === 'COMP_NOT_FOUND' ? res.status(404).json({ error: e.code, message: e.message }) : (console.error('[compPublic]', e), res.status(500).json({ error: 'SERVER_ERROR', message: '伺服器錯誤' })));
 
 router.get('/', requireMerged, limiter, async (req, res) => { try { res.set('Cache-Control', 'public, max-age=10'); res.json(await P.listCompetitions(getCompStore())); } catch (e) { send(res, e); } });
 // ⚠️ 固定路徑必須在 /:id 之前
@@ -25,6 +25,7 @@ router.get('/:id/export/:kind', requireMerged, limiter, async (req, res) => {
 router.get('/:id', requireMerged, liveLimiter, async (req, res) => {
   try {
     const db = getCompStore(); res.set('Cache-Control', 'no-store');
+    if (req.query.practice === '1') return res.json(await P.getPracticeCompetition(db, req.params.id));
     res.json(L.supportsLive(db) ? await P.getCompetitionLive(db, req.params.id, req.query.v) : await P.getCompetition(db, req.params.id));
   } catch (e) { send(res, e); }
 });

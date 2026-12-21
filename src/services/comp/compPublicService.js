@@ -32,15 +32,16 @@ async function getCompetition(db, id) {
   if (first.competition.status === 'ended') return hit(`c:${id}:ended`, TTL.ended, () => Promise.resolve(first));
   return first;
 }
-async function load(db, id) {
+async function load(db, id, practice) {
   const ref = db.collection('competitions').doc(String(id)); const s = await ref.get();
   if (!s.exists || s.data().listed === false) throw fail('COMP_NOT_FOUND', '找不到賽事');
+  if (practice && s.data().practiceOpen !== true) throw fail('PRACTICE_CLOSED', s.data().scoringOpen === true ? '演練已結束，已進入正式計分' : '目前沒有開放演練');
   const c = s.data();
   const athletes = (await ref.collection('athletes').get()).docs.map((d) => { const a = d.data(); return { id: d.id, name: a.name || '', bib: a.bib || '', gender: a.gender || '', team: a.team || '', categoryId: a.categoryId, honorary: !!a.honorary, participation: a.participation || {} }; });
-  const results = {}; for (const r of ['Q', 'S', 'F']) { const rs = await ref.collection('results').doc(r).get(); results[r] = rs.exists ? rs.data() : { routes: {} }; }
+  const results = {}; for (const r of ['Q', 'S', 'F']) { const rs = await ref.collection(practice ? 'practiceResults' : 'results').doc(r).get(); results[r] = rs.exists ? rs.data() : { routes: {} }; }
   return {
     competition: { meta: c.meta || {}, status: c.status || 'live', categories: c.categories || [], scheduleEvents: c.scheduleEvents || [], photoAlbums: c.photoAlbums || [] },
-    athletes, results, serverTime: Date.now(),
+    athletes, results, serverTime: Date.now(), ...(practice ? { practice: true } : {}),
     ...(c.teamMode && c.teamMode.enabled ? await (async () => {
       const tm = (await ref.collection('teams').get()).docs.map((d) => ({ id: d.id, name: d.data().name, members: d.data().members }));
       const ev = (await ref.collection('teamEvents').get()).docs.map((d) => d.data()).filter((e) => !e.voided).map((e) => ({ athleteId: e.athleteId, roundId: e.roundId, routeIndex: e.routeIndex, type: e.type, t: e.t }));
@@ -59,4 +60,6 @@ async function getSponsors(db, today) {
     return list.map(({ id, name, logo }) => ({ id, name, logo }));
   });
 }
-module.exports = { listCompetitions, getCompetition, getCompetitionLive, getSponsors, clearCache };
+// 演練觀眾頁：不走即時快取（只用 3 秒記憶體快取＋前端輪詢）；只有演練開放時才給資料
+async function getPracticeCompetition(db, id) { return hit(`p:${id}`, TTL.live, () => load(db, id, true)); }
+module.exports = { getPracticeCompetition, listCompetitions, getCompetition, getCompetitionLive, getSponsors, clearCache };

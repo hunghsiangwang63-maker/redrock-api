@@ -230,8 +230,9 @@ const enableScoringIfNeeded = async (cdb, compDocId, merged) => {
   const d = ev.data();
   const ended = merged ? d.status === 'ended' : d.ended === true;
   const open = merged ? d.scoringOpen === true : d.scoringEnabled === true;
+  if (merged && !ended && open && d.practiceOpen === true) { await evRef.update({ practiceOpen: false }); return 'skipped'; }
   if (ended || open) return 'skipped';
-  await evRef.update(merged ? { scoringOpen: true } : { scoringEnabled: true });
+  await evRef.update(merged ? { scoringOpen: true, practiceOpen: false } : { scoringEnabled: true }); // 新模式：自動切到正式計分並結束演練
   return 'enabled';
 };
 

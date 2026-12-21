@@ -149,3 +149,30 @@ test('我的席位：只列出自己持有的席位；賽事結束回空', async
   db.store.get('competitions/c').status = 'ended';
   assert.deepEqual((await S.mySeats(db, { compId: 'c', memberId: 'm1' })).seats, []);
 });
+
+test('演練模式：寫到獨立 practiceResults、不動正式成績；切換正式後 expectMode 擋下；myActiveSeats', async () => {
+  const db = mk();
+  await S.saveSeats(db, { compId: 'c', seats: [{ label: '裁判1', assignments: [A(1, 4)] }], actor });
+  await S.assignMember(db, { compId: 'c', seatId: 's1', memberId: 'm1', actor, memberExists: async () => true });
+  const claims = S.verifyJudgeToken(jwt, (await S.loginMember(db, jwt, { compId: 'c', seatId: 's1', memberId: 'm1' })).token);
+  const send = (o) => S.submitJudgeResult(db, { claims, categoryId: 'c1', round: 'Q', routeIndex: 0, athleteId: 'a1', payload: { top: true, zone: true, topAttempts: 1, zoneAttempts: 1 }, FieldValue: FV, ...o });
+  const comp = () => db.store.get('competitions/c');
+  // 都沒開 → 拒絕
+  Object.assign(comp(), { scoringOpen: false, practiceOpen: false });
+  assert.equal(await code(send({})), 'SCORING_CLOSED'); assert.deepEqual(await S.myActiveSeats(db, { memberId: 'm1' }), []);
+  // 演練開放 → 寫 practiceResults，正式成績不變，沒有稽核
+  Object.assign(comp(), { practiceOpen: true });
+  const r = await send({ expectMode: 'practice' }); assert.equal(r.mode, 'practice');
+  assert.equal(db.store.get('competitions/c/practiceResults/Q').routes[0].a1.topAttempts, 1);
+  assert.ok(!db.store.has('competitions/c/results/Q'));
+  assert.equal([...db.store.keys()].filter((k) => k.includes('/audit/') && k.includes('/j')).length, 0);
+  const jd = await S.judgeData(db, { claims }); assert.equal(jd.comp.mode, 'practice'); assert.ok(jd.blocks[0].results[0].a1);
+  const act = await S.myActiveSeats(db, { memberId: 'm1' }); assert.equal(act[0].mode, 'practice'); assert.equal(act[0].seats[0].label, '裁判1');
+  assert.deepEqual(await S.myActiveSeats(db, { memberId: 'other' }), []);
+  // 自動切換到正式 → 舊頁面（expectMode=practice）被擋，正式成績沒被寫
+  Object.assign(comp(), { scoringOpen: true, practiceOpen: false });
+  assert.equal(await code(send({ expectMode: 'practice' })), 'MODE_CHANGED'); assert.ok(!db.store.has('competitions/c/results/Q'));
+  const r2 = await send({ expectMode: 'live' }); assert.equal(r2.mode, 'live');
+  assert.equal(db.store.get('competitions/c/results/Q').routes[0].a1.topAttempts, 1);
+  assert.equal((await S.judgeData(db, { claims })).comp.mode, 'live');
+});

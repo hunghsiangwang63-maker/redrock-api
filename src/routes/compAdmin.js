@@ -184,6 +184,7 @@ router.post('/:id/team-events', ...wrap((db, req) => TS.adminAddTeamEvent(db, { 
 router.post('/:id/team-events/:eid/void', ...wrap((db, req) => TS.adminVoidTeamEvent(db, { compId: req.params.id, eventId: req.params.eid, reason: (req.body || {}).reason, actor: actorOf(req) }), 'comp.team_event_void'));
 
 router.put('/:id/settings', ...wrap((db, req) => Cfg.updateSettings(db, { compId: req.params.id, patch: req.body || {}, actor: actorOf(req) }), 'comp.settings'));
+router.post('/:id/practice/clear', ...wrap((db, req) => Cfg.clearPractice(db, { compId: req.params.id, actor: actorOf(req) }), 'comp.practice_clear'));
 router.put('/:id/categories', ...wrap((db, req) => Cfg.saveCategories(db, { compId: req.params.id, categories: (req.body || {}).categories, actor: actorOf(req) }), 'comp.categories'));
 
 router.put('/:id/schedule-events', ...wrap((db, req) => Ext.setScheduleEvents(db, { compId: req.params.id, events: (req.body || {}).events }), 'comp.schedule_events'));

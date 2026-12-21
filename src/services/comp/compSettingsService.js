@@ -10,6 +10,15 @@ const ROUNDS = ['Q', 'S', 'F'];
 const STATUSES = ['upcoming', 'live', 'ended'];
 const compRef = (db, id) => db.collection('competitions').doc(id);
 
+/** 清空演練成績（只刪 practiceResults，不碰正式成績）。 */
+async function clearPractice(db, { compId, actor }) {
+  const cref = compRef(db, compId); const cs = await cref.get(); if (!cs.exists) throw fail('COMP_NOT_FOUND');
+  const docs = (await cref.collection('practiceResults').get()).docs;
+  for (let i = 0; i < docs.length; i += 400) { const b = db.batch(); docs.slice(i, i + 400).forEach((d) => b.delete(d.ref)); await b.commit(); }
+  await cref.collection('audit').add({ type: 'practice.clear', at: new Date().toISOString(), by: actor && actor.id || null, byName: actor && actor.name || null, count: docs.length });
+  return { cleared: docs.length };
+}
+
 async function updateSettings(db, { compId, patch, actor }) {
   return db.runTransaction(async (tx) => {
     const cs = await tx.get(compRef(db, compId)); if (!cs.exists) throw fail('COMP_NOT_FOUND');
@@ -21,9 +30,16 @@ async function updateSettings(db, { compId, patch, actor }) {
       // 重新開啟「已結束」的賽事只有總管理者可以（裁判與單場管理員因結束而鎖住，重開會再次開放寫入）
       if (comp.status === 'ended' && patch.status !== 'ended' && !(actor && ['super_admin'].includes(actor.role))) throw fail('FORBIDDEN', '只有總管理者可以重新開啟已結束的賽事');
       up.status = patch.status;
-      if (patch.status === 'ended') up.scoringOpen = false; // 結束時一併關閉計分
+      if (patch.status === 'ended') { up.scoringOpen = false; up.practiceOpen = false; } // 結束時一併關閉計分與演練
     }
-    if (patch.scoringOpen !== undefined) { if (comp.status === 'ended' && patch.scoringOpen) throw fail('COMP_ENDED', '賽事已結束，無法開放計分'); up.scoringOpen = !!patch.scoringOpen; }
+    if (patch.scoringOpen !== undefined) { if (comp.status === 'ended' && patch.scoringOpen) throw fail('COMP_ENDED', '賽事已結束，無法開放計分'); up.scoringOpen = !!patch.scoringOpen; if (patch.scoringOpen) up.practiceOpen = false; } // 開放正式計分即結束演練
+    if (patch.practiceOpen !== undefined) {
+      if (patch.practiceOpen) {
+        if (comp.status === 'ended') throw fail('COMP_ENDED', '賽事已結束，無法開放演練');
+        if ((patch.scoringOpen !== undefined ? !!patch.scoringOpen : comp.scoringOpen === true)) throw fail('SCORING_ALREADY_OPEN', '正式計分已開放，無法開放演練；請先關閉正式計分');
+      }
+      up.practiceOpen = !!patch.practiceOpen && up.practiceOpen !== false;
+    }
     if (patch.listed !== undefined) up.listed = !!patch.listed;
     if (!Object.keys(up).length) return { changed: 0 };
     tx.update(compRef(db, compId), up);
@@ -81,4 +97,4 @@ async function saveCategories(db, { compId, categories, actor }) {
   });
 }
 
-module.exports = { updateSettings, saveCategories };
+module.exports = { updateSettings, saveCategories, clearPractice };

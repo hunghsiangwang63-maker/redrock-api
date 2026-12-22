@@ -1374,6 +1374,88 @@ router.post('/:id/insurance-form-status', authenticate, async (req, res) => {
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 
+// ── 保險要保文件（富邦旅平險）：上傳待簽 PDF → 全員建檔且體驗結束後，疊簽名與公司章產生 PDF ──
+// 簽名與章只在後端處理；上傳／檢視狀態＝員工，產生下載與設定章＝管理員／館長。
+const insuranceDocService = require('../services/insuranceDocService');
+const insPdfUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 1 } });
+const insStampUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 800 * 1024, files: 4 } })
+  .fields(['bigTop', 'smallTop', 'bigBottom', 'smallBottom'].map((name) => ({ name, maxCount: 1 })));
+const insErr = (res, e) => {
+  if (e && e.code && e.message && !e.stack) return res.status(e.code === 'NOT_FOUND' ? 404 : 400).json({ error: e.code, message: e.message });
+  return res.status(500).json({ error: 'SERVER_ERROR', message: e && e.message });
+};
+async function insBookingGuard(req, res) {
+  const doc = await getDb().collection('experienceBookings').doc(req.params.id).get();
+  if (!doc.exists) { res.status(404).json({ error: 'NOT_FOUND', message: '查無此預約' }); return null; }
+  if (blockOtherGym(req, res, doc.data().gymId)) return null;
+  return doc.data();
+}
+
+// 公司大小章：只回傳已設定哪幾個（不回傳圖）
+router.get('/insurance-stamps', authenticate, requireManager, async (req, res) => {
+  try { const st = await insuranceDocService.getStampStatus(getDb()); res.json({ complete: st.complete, have: st.have }); }
+  catch (e) { insErr(res, e); }
+});
+router.put('/insurance-stamps', authenticate, requireManager, (req, res) => {
+  insStampUpload(req, res, async (err) => {
+    if (err) return res.status(400).json({ error: 'UPLOAD_ERROR', message: err.code === 'LIMIT_FILE_SIZE' ? '章圖檔過大（單檔上限 800KB）' : err.message });
+    try {
+      const images = {};
+      for (const [k, arr] of Object.entries(req.files || {})) {
+        const f = arr[0];
+        if (!/^image\/(png|jpeg)$/.test(f.mimetype)) return res.status(400).json({ error: 'BAD_IMAGE', message: `${k} 需為 PNG 或 JPEG` });
+        images[k] = `data:${f.mimetype};base64,${f.buffer.toString('base64')}`;
+      }
+      const have = await insuranceDocService.saveStamps(images, req.staff);
+      res.json({ success: true, have });
+    } catch (e) { insErr(res, e); }
+  });
+});
+
+router.get('/:id/insurance-docs', authenticate, async (req, res) => {
+  try {
+    if (!(await insBookingGuard(req, res))) return;
+    res.json({ docs: await insuranceDocService.list(req.params.id) });
+  } catch (e) { insErr(res, e); }
+});
+router.post('/:id/insurance-docs', authenticate, (req, res) => {
+  insPdfUpload.single('file')(req, res, async (err) => {
+    if (err) return res.status(400).json({ error: 'UPLOAD_ERROR', message: err.code === 'LIMIT_FILE_SIZE' ? '檔案過大（上限 12MB）' : err.message });
+    try {
+      if (!(await insBookingGuard(req, res))) return;
+      if (!req.file) return res.status(400).json({ error: 'NO_FILE', message: '請選擇 PDF 檔' });
+      const out = await insuranceDocService.saveUpload({
+        bookingId: req.params.id, label: req.body.label, fileName: req.file.originalname,
+        buffer: req.file.buffer, mainName: req.body.mainName, staff: req.staff,
+      });
+      res.json({ success: true, ...out });
+    } catch (e) { insErr(res, e); }
+  });
+});
+// 產生簽好名、蓋好章的 PDF（force=1：缺項目仍產生，缺的留白；僅管理員／館長）
+router.get('/:id/insurance-docs/:docId/download', authenticate, requireManager, async (req, res) => {
+  try {
+    if (!(await insBookingGuard(req, res))) return;
+    const info = await insuranceDocService.inspect(req.params.docId);
+    if (info.bookingId !== req.params.id) return res.status(404).json({ error: 'NOT_FOUND', message: '查無此文件' });
+    const { buffer } = await insuranceDocService.generate(req.params.docId, { force: req.query.force === '1' });
+    const name = `要保書_${info.eventDate || ''}_${info.label || ''}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
+  } catch (e) { insErr(res, e); }
+});
+router.delete('/:id/insurance-docs/:docId', authenticate, async (req, res) => {
+  try {
+    if (!(await insBookingGuard(req, res))) return;
+    const info = await insuranceDocService.inspect(req.params.docId);
+    if (info.bookingId !== req.params.id) return res.status(404).json({ error: 'NOT_FOUND', message: '查無此文件' });
+    await insuranceDocService.remove(req.params.docId);
+    res.json({ success: true });
+  } catch (e) { insErr(res, e); }
+});
+
 // ── GET /experience-bookings/insurance-history - 歷史保險名冊（分館）──
 router.get('/insurance-history', authenticate, async (req, res) => {
   try {

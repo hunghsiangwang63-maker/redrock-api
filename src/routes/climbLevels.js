@@ -99,10 +99,11 @@ router.get('/course/:courseId/students', authenticate, async (req, res) => {
       const us = await db.collection('uniformIssues').where('memberId', 'in', ids.slice(i, i + 10)).get();
       us.docs.forEach(d => { const u = d.data(); if (!u.voided) { uniformCount[u.memberId] = (uniformCount[u.memberId] || 0) + 1; (uniformDocs[u.memberId] = uniformDocs[u.memberId] || []).push(u); } });
     }
+    const stampBal = prog.key === 'spider' ? await require('../services/stampCardService').balancesFor(db, ids).catch(() => ({})) : null;
     const students = [];
     for (const memberId of ids) {
       const sum = await memberSummary(db, memberId, prog.key);
-      students.push({ memberId, name: names[memberId], currentLevel: sum.currentLevel, lastRecord: sum.records.find(r => !r.voided) || null, uniformCount: uniformCount[memberId] || 0, ...(() => { const a = uniformAge(uniformDocs[memberId]); return { uniformLastDate: a.lastDate, uniformOver2y: a.over2y }; })() });
+      students.push({ memberId, name: names[memberId], stampBalance: stampBal ? (stampBal[memberId] || 0) : null, currentLevel: sum.currentLevel, lastRecord: sum.records.find(r => !r.voided) || null, uniformCount: uniformCount[memberId] || 0, ...(() => { const a = uniformAge(uniformDocs[memberId]); return { uniformLastDate: a.lastDate, uniformOver2y: a.over2y }; })() });
     }
     students.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
     res.json({ enabled: true, program: { key: prog.key, name: prog.name }, course: { id: course.id, name: course.name, instructor: course.instructor || '', gymId: course.gymId }, students });

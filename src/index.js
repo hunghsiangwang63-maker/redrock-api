@@ -207,6 +207,7 @@ app.use('/course-contract-sign', require('./routes/courseContractSign'));
 app.use('/vip',          require('./routes/vip'));
 app.use('/course-categories', require('./routes/courseCategories'));
 app.use('/climb-levels', require('./routes/climbLevels'));
+app.use('/stamp-card', require('./routes/stampCard'));
 app.use('/products',      require('./routes/products'));
 app.use('/settings',       require('./routes/settings'));
 app.use('/stations',       require('./routes/stations'));

@@ -99,7 +99,7 @@ router.get('/course/:courseId/students', authenticate, async (req, res) => {
       const us = await db.collection('uniformIssues').where('memberId', 'in', ids.slice(i, i + 10)).get();
       us.docs.forEach(d => { const u = d.data(); if (!u.voided) { uniformCount[u.memberId] = (uniformCount[u.memberId] || 0) + 1; (uniformDocs[u.memberId] = uniformDocs[u.memberId] || []).push(u); } });
     }
-    const stampBal = prog.key === 'spider' ? await require('../services/stampCardService').balancesFor(db, ids).catch(() => ({})) : null;
+    const stampBal = prog.key === 'spider' ? await require('../services/stampCardService').balancesFor(db, ids, course.id).catch(() => ({})) : null;
     const students = [];
     for (const memberId of ids) {
       const sum = await memberSummary(db, memberId, prog.key);

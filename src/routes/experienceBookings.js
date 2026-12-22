@@ -1378,8 +1378,8 @@ router.post('/:id/insurance-form-status', authenticate, async (req, res) => {
 // 簽名與章只在後端處理；上傳／檢視狀態＝員工，產生下載與設定章＝管理員／館長。
 const insuranceDocService = require('../services/insuranceDocService');
 const insPdfUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 1 } });
-const insStampUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 800 * 1024, files: 4 } })
-  .fields(['bigTop', 'smallTop', 'bigBottom', 'smallBottom'].map((name) => ({ name, maxCount: 1 })));
+const insStampUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 800 * 1024, files: 2 } })
+  .fields(['big', 'small'].map((name) => ({ name, maxCount: 1 })));
 const insErr = (res, e) => {
   if (e && e.code && e.message && !e.stack) return res.status(e.code === 'NOT_FOUND' ? 404 : 400).json({ error: e.code, message: e.message });
   return res.status(500).json({ error: 'SERVER_ERROR', message: e && e.message });

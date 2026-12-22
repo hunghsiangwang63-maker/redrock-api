@@ -15,6 +15,7 @@ const { v4: uuidv4 } = require('uuid');
 const { getDb } = require('../config/firebase');
 
 const DOC_COLL = 'experienceInsuranceDocs';
+const STAMP_KEYS = ['big', 'small'];
 const STAMP_COLL = 'insuranceStampImages';   // 每個章（bigTop…）一份文件，避免單一文件超過 1MB
 const CHUNK_CHARS = 700 * 1024;          // Firestore 單一文件上限 1MB，base64 分段存
 const MAX_UPLOAD = 12 * 1024 * 1024;
@@ -25,11 +26,12 @@ const SIG_PAGE = {
   insured: { x0: 135, y0: 107, x1: 255, y1: 127 },
   guardian: { x0: 410, y0: 107, x1: 525, y1: 127 },
   // 公司章：要保人欄上、下兩組（大章＋小章）
+  // 只存兩張圖（大章、小章），各貼兩處
   stamps: [
-    { key: 'bigTop', cx: 165, cy: 48, size: 62 },
-    { key: 'smallTop', cx: 232, cy: 66, size: 32 },
-    { key: 'bigBottom', cx: 165, cy: 175, size: 62 },
-    { key: 'smallBottom', cx: 232, cy: 152, size: 32 },
+    { key: 'big', cx: 165, cy: 48, size: 62 },
+    { key: 'small', cx: 232, cy: 66, size: 32 },
+    { key: 'big', cx: 165, cy: 175, size: 62 },
+    { key: 'small', cx: 232, cy: 152, size: 32 },
   ],
 };
 const ROSTER = {
@@ -210,12 +212,15 @@ async function getStampStatus(db) {
   const snap = await db.collection(STAMP_COLL).get();
   const v = {};
   snap.docs.forEach((d) => { v[d.id] = d.data().image; });
-  const keys = SIG_PAGE.stamps.map((x) => x.key);
+  // 相容舊資料（原本分「上、下」四格）：沒有 big／small 時沿用舊的
+  v.big = v.big || v.bigTop || v.bigBottom;
+  v.small = v.small || v.smallTop || v.smallBottom;
+  const keys = STAMP_KEYS;
   return { complete: keys.every((k) => isDataUrl(v[k])), have: keys.filter((k) => isDataUrl(v[k])), data: v };
 }
 async function saveStamps(images, staff) {
   const db = getDb();
-  const keys = SIG_PAGE.stamps.map((x) => x.key);
+  const keys = STAMP_KEYS;
   for (const k of keys) if (images[k] !== undefined) {
     if (!isDataUrl(images[k])) throw { code: 'BAD_IMAGE', message: `${k} 需為 PNG 或 JPEG 圖檔` };
     if (images[k].length > 950 * 1024) throw { code: 'TOO_LARGE', message: `${k} 圖檔過大` };

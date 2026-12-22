@@ -1378,8 +1378,9 @@ router.post('/:id/insurance-form-status', authenticate, async (req, res) => {
 // 簽名與章只在後端處理；上傳／檢視狀態＝員工，產生下載與設定章＝管理員／館長。
 const insuranceDocService = require('../services/insuranceDocService');
 const insPdfUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 1 } });
-const insStampUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 800 * 1024, files: 2 } })
-  .fields(['big', 'small'].map((name) => ({ name, maxCount: 1 })));
+const insStampUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 800 * 1024, files: 4 } })
+  // 新版只有 big／small；舊版前端還在送四格（bigTop…）時一律視為 big／small（相容，前端更新後可移除）
+  .fields(['big', 'small', 'bigTop', 'bigBottom', 'smallTop', 'smallBottom'].map((name) => ({ name, maxCount: 1 })));
 const insErr = (res, e) => {
   if (e && e.code && e.message && !e.stack) return res.status(e.code === 'NOT_FOUND' ? 404 : 400).json({ error: e.code, message: e.message });
   return res.status(500).json({ error: 'SERVER_ERROR', message: e && e.message });
@@ -1404,7 +1405,8 @@ router.put('/insurance-stamps', authenticate, requireManager, (req, res) => {
       for (const [k, arr] of Object.entries(req.files || {})) {
         const f = arr[0];
         if (!/^image\/(png|jpeg)$/.test(f.mimetype)) return res.status(400).json({ error: 'BAD_IMAGE', message: `${k} 需為 PNG 或 JPEG` });
-        images[k] = `data:${f.mimetype};base64,${f.buffer.toString('base64')}`;
+        const key = /^big/.test(k) ? 'big' : 'small';
+        images[key] = `data:${f.mimetype};base64,${f.buffer.toString('base64')}`;
       }
       const have = await insuranceDocService.saveStamps(images, req.staff);
       res.json({ success: true, have });

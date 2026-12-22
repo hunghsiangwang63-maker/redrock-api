@@ -1881,3 +1881,10 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - 📷 **新相簿提示（兩處）**：①觀眾站底部提示（同舊版：一天最多查一次、第一次只建基準不彈、以相簿網址記看過）②**會員端首頁**「課程活動提醒」多一種紫色「賽事新相簿」卡片（後端 `GET /competitions/my-albums`：我與名下子會員報名過、賽事日期近 60 天、已對接計分系統且有 https 相簿者；舊模式讀舊計分專案、新模式讀新庫；點開或滑掉就不再提示，記在該會員這台裝置）。相簿在員工端新版計分管理頁「管理員・流程表・相簿」分頁編輯（賽事結束後仍可編輯）；舊系統期間在舊計分系統「賽事設定」頁。皆在分支未部署。
 - 🔒 **引擎副本防漂移**：後端 `src/comp-engine` 是前端引擎的複本；`sh scripts/sync-comp-engine.sh --check` 逐檔比對（不同回代碼 1，來源不存在回 2），`src/services/comp/engineSync.test.js` 會跑它（含偵測機制自測；找不到前端原始碼時略過，可用 `COMP_WEB_REPO` 指定）。**前端引擎每次改動都要執行 `sh scripts/sync-comp-engine.sh` 再跑兩邊測試。**
 - 🛠 **操作備忘**：本機 mac 沒有 `timeout` 指令（`timeout 30 node …` 會靜默失敗、看起來像「沒輸出」）；跑真實 `comp` 庫腳本要 `NODE_PATH=$PWD/node_modules GOOGLE_APPLICATION_CREDENTIALS=<dev 金鑰>`；React 元件的 hooks 必須放在所有提早 `return` 之前（裁判頁一度把新 hooks 放在 `if (!token) return` 之後導致登入後整頁崩潰，用瀏覽器實測才抓到）；Firebase 具名資料庫指令要用完整資源名稱 `projects/<專案>/databases/<名稱>`。
+
+## 目前進度（2026-12-22～23）— 體驗保險要保文件＋小蜘蛛人集點卡（兩項皆已上線；細節見 memory）
+> 後端 `main` `273227c`、前端 `a191e62`（員工端／會員端 buildId `…-0b20867fdd2ab862`）；部署後單筆讀取 50ms，非慢實例。畫面都用預覽頁看過，**線上沒用真實帳號走過**。
+- ✅ **體驗保險要保文件（富邦旅平險）**：員工端體驗預約卡片「🛡️ 要保文件」上傳富邦待簽 PDF（成人／兒童各一份）；系統讀出名冊姓名、逐人檢查會員簽名，全員齊全且體驗日已過才可產生疊簽名與公司大小章的 PDF（要保日期不填）。端點 `/experience-bookings/:id/insurance-docs`（上傳、列表、`/:docId/download?force=1`、刪除）與 `/insurance-stamps`。服務 `insuranceDocService.js`（座標依富邦固定版面）；資料 `experienceInsuranceDocs`（PDF 分段存 `parts`）、`insuranceStampImages`（每章一份文件，避免超過 1MB）。公司大小章已由後端寫入；新增套件 `pdf-lib`、`pdfjs-dist`。尚未用真實富邦文件走過。
+- ✅ **小蜘蛛人集點卡（第二期，新竹）**：每次給 1 點、每學期（梯次）一張卡、每張最多 100 點、兌換期限＝梯次結束後 2 個月。給點＝任何員工，兌換＝櫃檯，獎品維護與作廢＝管理員／館長。端點 `/stamp-card`，集合 `stampLedger`（只增不改）、`stampRewards`；員工端「等級考核」頁學員旁「⭐ N 點」＋管理員「獎品設定」分頁；會員端等級卡內集點卡。**上線時沒有任何獎品，管理員要先新增。**
+- ⚠ **提交紀律**：這兩項開發時 `git add -A` 曾把未追蹤的 `scratchpad/` 一併提交（內含舊資料備份），推送前發現並重做提交，未推送；之後一律用明確檔名 `git add`。
+

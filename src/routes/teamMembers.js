@@ -114,6 +114,12 @@ router.post('/apply', authenticateAny, async (req, res) => {
     if (!String(currentGrade || '').trim()) return res.status(400).json({ code: 'MISSING_GRADE', message: '請選擇目前抱石最高級數' });
     if (!String(weeklyFrequency || '').trim()) return res.status(400).json({ code: 'MISSING_FREQUENCY', message: '請選擇每週抱石頻率' });
 
+    // 個人資料需會員本人再次確認（性別、生日、手機、Email 用來辦理山協會員，有誤會拿不到山協會員優惠）；性別與生日必須有值
+    const applicantGender = req.body.memberGender || req.member?.gender || '';
+    const applicantBirthday = req.body.memberBirthday || req.member?.birthday || '';
+    if (!applicantGender || !applicantBirthday) return res.status(400).json({ code: 'MISSING_PROFILE', message: '請先到「個人資料」補填性別與生日（辦理山協會員用）' });
+    if (req.body.profileConfirmed !== true) return res.status(400).json({ code: 'PROFILE_NOT_CONFIRMED', message: '請確認個人資料（性別、生日、手機、Email）無誤後再送出；若頁面是舊的，請重新整理' });
+
     const id = `team_${memberId}_${year}`;
     await db.collection('teamApplications').doc(id).set({
       id, memberId, year,
@@ -124,6 +130,7 @@ router.post('/apply', authenticateAny, async (req, res) => {
       memberEmail: req.body.memberEmail || req.member?.email || '',
       memberGender: req.body.memberGender || req.member?.gender || '',
       memberBirthday: req.body.memberBirthday || req.member?.birthday || '',
+      profileConfirmedAt: new Date(),   // 會員於申請時確認過個人資料
       // 山協必填
       idNumber: idNumber || '',
       address: address || '',

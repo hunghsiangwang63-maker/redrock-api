@@ -271,6 +271,21 @@ const orderHandlers = {
     await db.collection(COLLECTIONS.SINGLE_ENTRY_TICKETS).doc(ticketId).set(ticket);
     return { relatedId: ticketId };
   },
+  // 補租器材：付款成功即加租到該筆入場並記帳（addRentalToCheckIn 自己寫營收 → 略過通用記帳）
+  rental_addon: async (db, payment) => {
+    const { checkInId, addShoes, addChalk } = payment.orderRef || {};
+    if (!checkInId) return { ok: false };
+    const method = require('./installmentService').VALID_PAYMENT_METHODS.includes(payment.provider) ? payment.provider : 'transfer';
+    try {
+      await require('./checkin/flow').addRentalToCheckIn(checkInId, { addShoes, addChalk }, null, '會員線上付款', method);
+      return { relatedId: checkInId, skipLedger: true };
+    } catch (e) {
+      // 付款已成功但加租失敗（例如付款期間已被補租）：標記需人工退款，不讓付款流程中斷
+      console.error('[補租線上付款] 加租失敗，需人工退款:', payment.id, e.code || e.message);
+      await db.collection('payments').doc(payment.id).update({ needsRefund: true, businessError: e.code || String(e.message || e), updatedAt: new Date() });
+      return { relatedId: checkInId };
+    }
+  },
   // product ... 後續階段插入
 };
 
@@ -351,6 +366,29 @@ const orderResolvers = {
       payAmount = periods[0].amount;
     }
     return { amount: payAmount, gymId: p.gymId || p.targetGymId || null, memberId: p.memberId || null, memberName: p.memberName || '' };
+  },
+  // 入場後「補租器材」（岩鞋／粉袋）線上付款：金額由後端依租借價格設定算，只能補「這筆入場還沒租的項目」
+  rental_addon: async (db, orderRef, callerId) => {
+    const { checkInId, addShoes, addChalk } = orderRef || {};
+    if (!callerId) throw { code: 'INVALID_ORDER', message: '缺少會員身份' };
+    if (!checkInId) throw { code: 'INVALID_ORDER', message: '缺少入場紀錄' };
+    const doc = await db.collection('checkIns').doc(checkInId).get();
+    if (!doc.exists) throw { code: 'NOT_FOUND', message: '找不到此入場紀錄' };
+    const c = doc.data();
+    if (c.isCancelled) throw { code: 'ALREADY_CANCELLED', message: '此入場已取消' };
+    if (c.memberId !== callerId) {
+      // 家長可替名下子會員補租
+      const own = await db.collection('members').doc(c.memberId).get();
+      const m = own.exists ? own.data() : {};
+      if (!(m.parentMemberId === callerId || (m.coParentIds || []).includes(callerId))) throw { code: 'FORBIDDEN', message: '只能為自己的入場紀錄補租器材' };
+    }
+    const newShoes = !!addShoes && !c.rentShoes;
+    const newChalk = !!addChalk && !c.rentChalk;
+    if (!newShoes && !newChalk) throw { code: 'NOTHING_TO_ADD', message: '沒有可補租的項目（可能已租過）' };
+    const { getRentalPrice } = require('./checkin/pricing');
+    const amount = (newShoes ? await getRentalPrice('shoes') : 0) + (newChalk ? await getRentalPrice('chalk') : 0);
+    return { amount, gymId: c.gymId, memberId: c.memberId, memberName: c.memberName || '',
+      orderRefExtra: { addShoes: newShoes, addChalk: newChalk } };
   },
   installment: async (db, orderRef) => {
     const { planId, seq } = orderRef || {};
@@ -479,6 +517,7 @@ const TYPE_MAP = {
   rental: 'product',
   checkin: 'checkin',
   entry: 'checkin',
+  rental_addon: 'checkin',
   // product: 'product',
 };
 
@@ -563,13 +602,13 @@ async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymI
   if (!orderType) throw { code: 'MISSING_ORDER_TYPE', message: '缺少 orderType' };
   // 入場 pay-first 的流程開關（systemSettings/paymentMethods.onlineFlows.entry）：後端權威把關，不只靠前端藏入口。
   // 讀取失敗時視為關閉（寧可擋也不要在管理員已關閉時放行）；僅 entry，其他流程沿用既有行為。
-  if (orderType === 'entry' && provider !== 'mock') {
+  if ((orderType === 'entry' || orderType === 'rental_addon') && provider !== 'mock') {
     let entryOn = false;
     try {
       const pm = await db.collection('systemSettings').doc('paymentMethods').get();
       entryOn = pm.exists && pm.data().onlineFlows?.entry === true;
     } catch (e) { entryOn = false; }
-    if (!entryOn) throw { code: 'ONLINE_FLOW_DISABLED', message: '入場線上付款目前未開放，請至櫃檯付款' };
+    if (!entryOn) throw { code: 'ONLINE_FLOW_DISABLED', message: orderType === 'entry' ? '入場線上付款目前未開放，請至櫃檯付款' : '補租器材線上付款目前未開放，請至櫃檯付款' };
   }
   // 已註冊的 orderType 一律後端權威解析金額/場館/會員（前端不送）；未註冊者（mock）沿用傳入值
   let finalAmount = amount, finalGymId = gymId, finalMemberId = memberId, finalMemberName = memberName;

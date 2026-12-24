@@ -295,98 +295,19 @@ router.put('/:id/confirm', authenticate, async (req, res) => {
             if (n) await batch.commit();
           } catch (e) { console.error('付款方式更正回改課程交易失敗（收款已確認）:', e.message); }
         }
-        // 定期票 × 課程免費期間重疊補償（政策 2026-07-17；收款確認後才套、冪等、不阻斷）
-        try {
-          const enDoc = await db.collection('courseEnrollments').doc(t.refId).get();
-          if (enDoc.exists) {
-            const en = enDoc.data();
-            await require('../services/passOverlapService').applyCourseOverlapPassExtension({ memberId: en.memberId, courseId: en.courseId });
-            // 雙寫（Phase 1）：連動更新 header 的 paymentStatus（+staffNote，若這次有填）
-            try {
-              const { updateRegistrationStatusByCourseMember } = require('../services/courseRegistrationService');
-              await updateRegistrationStatusByCourseMember(db, en.memberId, en.courseId, {
-                paymentStatus: 'confirmed', paymentConfirmed: true,
-                ...(noteUpdate.staffNote !== undefined ? { staffNote: noteUpdate.staffNote } : {}),
-              });
-            } catch (e2) { console.error('[雙寫] header 付款確認更新失敗（不影響收款確認）:', e2.message); }
-            // 工作坊保證金：收款確認當下才記入抽屜（比照器材租借押金收取時機，非報名當下）；冪等。
-            // ⚠️ 只有實際以現金收取才進「當日結帳」現金加減項——轉帳/線上支付的保證金錢從未進過
-            // 抽屜，若無條件當現金記，會讓當日現金虛增（陳錦漩案例：轉帳付款卻被記成＋現金200）。
-            // `en.paymentMethod` 讀的是本次確認後的最終值（含上面的 pmOverride 更正），故管理員
-            // 若在確認收款當下把付款方式改成轉帳，這裡會正確跟著不記現金。
-            if (Number(en.depositAmount) > 0 && !en.depositCollectedAdjDone) {
-              try {
-                // 2026 整併第二階段：改呼叫共用 recordDepositMovement，「非現金不記」的判斷收斂在該函式內。
-                await require('../services/paymentRecording').recordDepositMovement({
-                  gymId: en.gymId, sign: '+', type: '保證金收取', amount: en.depositAmount,
-                  paymentMethod: en.paymentMethod,
-                  note: `${en.memberName || ''}（${en.courseName || ''}）`,
-                });
-                await db.collection('courseEnrollments').doc(t.refId).update({ depositCollectedAdjDone: true, updatedAt: now });
-              } catch (e3) { console.error('保證金收取記帳失敗（收款已確認）:', e3.message); }
-            }
-            // 工作坊「含入場」：收款確認當下自動發一張當天有效入場券（僅一般價/友館價設了 includesEntry
-            // 才會走到這；冪等，見 en.entryTicketIssued）
-            if (en.needsEntryTicket && !en.entryTicketIssued) {
-              try {
-                await require('../services/courseService').issueCourseEntryTicket(db, { ...en, id: t.refId });
-                await db.collection('courseEnrollments').doc(t.refId).update({ entryTicketIssued: true, updatedAt: now });
-              } catch (e4) { console.error('工作坊入場券發放失敗（收款已確認）:', e4.message); }
-            }
-          }
-        } catch (e) { console.error('課程重疊補償失敗（收款已確認）:', e.message); }
-        // 課程/工作坊確認收款通知信（運動按摩附注意事項；附場次清單）
-        try {
-          const enDoc2 = await db.collection('courseEnrollments').doc(t.refId).get();
-          const en2 = enDoc2.exists ? enDoc2.data() : {};
-          const cDoc = en2.courseId ? await db.collection('courses').doc(en2.courseId).get() : null;
-          const c2 = cDoc && cDoc.exists ? cDoc.data() : {};
-          const _rn = require('../services/registrationNotify');
-          const itemName = c2.name || t.courseName || en2.courseName || '課程';
-          // 該報名對象此課程的場次清單（非取消、非補課/試上；依日期排序）
-          // ⚠ 用 en2.memberId（該筆報名記錄本身的擁有者）而非 t.memberId：家長代子女報名時，
-          // transferRecords.memberId 出於防偽造安全考量固定是登入會員本人（家長），
-          // 但實際報名對象（courseEnrollments.memberId）才是子女——若用 t.memberId 查場次會查到 0 筆。
-          let sessions = null;
-          if (en2.courseId && en2.memberId) {
-            const enAll = await db.collection('courseEnrollments')
-              .where('courseId', '==', en2.courseId).where('memberId', '==', en2.memberId)
-              .where('status', 'in', ['confirmed', 'leave'])
-              .select('date', 'startTime', 'endTime', 'isMakeup', 'isTrial').get();
-            sessions = enAll.docs.map(d => d.data()).filter(e => !e.isMakeup && !e.isTrial && e.date)
-              .map(e => ({ date: e.date, startTime: e.startTime, endTime: e.endTime }))
-              .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.startTime || '').localeCompare(b.startTime || ''));
-          }
-          _rn.notifyRegConfirmed({
-            // memberId 改用 en2.memberId（實際報名對象，可能是子會員）——registrationNotify 的
-            // resolveMemberEmails 對子會員會解析「主家長＋全部共同家長」的 email，兩邊都收得到；
-            // 若只用上傳轉帳單的 t.memberId（登入操作者），共同家長中沒操作的那位會收不到。
-            memberId: en2.memberId || t.memberId, memberName: en2.memberName || t.memberName || '',
-            typeLabel: c2.type === 'workshop' ? '工作坊' : '課程',
-            itemName, gymId: t.gymId || c2.gymId, massage: _rn.isMassage(itemName),
-            sessions,
-          });
-        } catch (e) { console.error('[Email] 課程確認通知', e.message); }
+        // 付款確認後的共用後續效果（重疊補償、header、保證金、含入場券、確認信）——與線上付款共用 services/postPaymentEffects.js
+        await require('../services/postPaymentEffects').afterCoursePaymentConfirmed(db, t.refId, {
+          staffNote: noteUpdate.staffNote,
+          fb: { memberId: t.memberId, memberName: t.memberName, courseName: t.courseName, gymId: t.gymId },
+        });
       } else if (t.orderType === 'competition' && t.refId) {
         await db.collection('competitionRegistrations').doc(t.refId).update({
           paymentStatus: 'confirmed', ...clearReject, ...noteUpdate, ...pmUpdate, paidAt: now, paidConfirmedBy: by, paidConfirmedByName: byName, updatedAt: now,
           // 店員在確認畫面填的實際收款金額存成「店員核對金額」，記營收與開發票都以它為準（不信會員自填的匯款金額）
           ...(req.body.confirmedAmount != null && req.body.confirmedAmount !== '' ? { paidAmount: Number(req.body.confirmedAmount) } : {}),
         });
-        // 記比賽營收（預收，認列在比賽前一天）；helper 冪等
-        try { await require('../services/competitionService').recordCompetitionRevenue({ db, regId: t.refId, sign: 1, staffId: by, staffName: byName }); }
-        catch (e) { console.error('比賽轉帳記帳失敗', e.message); }
-        // 比賽確認收款通知信
-        try {
-          const regDoc = await db.collection('competitionRegistrations').doc(t.refId).get();
-          const reg = regDoc.exists ? regDoc.data() : {};
-          const compDoc = reg.competitionId ? await db.collection('competitions').doc(reg.competitionId).get() : null;
-          const comp = compDoc && compDoc.exists ? compDoc.data() : {};
-          require('../services/registrationNotify').notifyRegConfirmed({
-            to: reg.email, memberId: t.memberId, memberName: reg.name || t.memberName || '',
-            typeLabel: '比賽', itemName: comp.name || t.orderName || '比賽', gymId: comp.gymId || t.gymId, massage: false,
-          });
-        } catch (e) { console.error('[Email] 比賽確認通知', e.message); }
+        // 記比賽營收（預收，認列在比賽前一天；冪等）＋確認通知信——與線上付款共用 services/postPaymentEffects.js
+        await require('../services/postPaymentEffects').afterCompetitionPaymentConfirmed(db, t.refId, { staff: { id: by, name: byName } });
       } else if (t.orderType === 'rental' && t.refId) {
         await db.collection('equipmentRentals').doc(t.refId).update({
           paymentStatus: 'confirmed', status: 'active', ...clearReject, ...noteUpdate, ...pmUpdate, confirmedBy: by, confirmedByName: byName, confirmedAt: now, updatedAt: now,

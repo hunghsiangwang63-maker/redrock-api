@@ -34,6 +34,8 @@ async function findCourseFirstPeriodPlan(db, enrollment) {
   return plans[0] || null;
 }
 
+const postEffects = () => require('./postPaymentEffects');
+
 // 各 orderType 在「付款成功」時要完成的業務動作。
 // 回傳可含 { relatedId } 供記帳關聯。Phase 0 先放 mock；真實流程於 Phase 1+ 插入。
 const orderHandlers = {
@@ -42,57 +44,57 @@ const orderHandlers = {
     const regId = payment.orderRef?.registrationId;
     if (!regId) return { ok: false };
     await db.collection('competitionRegistrations').doc(regId).update({
-      paymentStatus: 'confirmed',
-      paidAmount: payment.amount,
-      paidAt: new Date(),
-      paidVia: payment.provider,
-      paymentId: payment.id,
-      updatedAt: new Date(),
+      paymentStatus: 'confirmed', paymentMethod: postEffects().ledgerMethod(payment.provider),
+      paidAmount: payment.amount, paidAt: new Date(), paidVia: payment.provider, paymentId: payment.id, updatedAt: new Date(),
     });
-    return { relatedId: regId };
+    // 營收（預收、認列比賽前一天）與確認信：與櫃檯確認收款共用同一份；通用記帳略過
+    await postEffects().afterCompetitionPaymentConfirmed(db, regId);
+    return { relatedId: regId, skipLedger: true };
   },
   experience: async (db, payment) => {
     const id = payment.orderRef?.bookingId;
     if (!id) return { ok: false };
-    await db.collection('experienceBookings').doc(id).update({
-      status: 'confirmed',
+    const ref = db.collection('experienceBookings').doc(id);
+    const before = (await ref.get()).data() || {};
+    await ref.update({
+      status: 'confirmed', paymentStatus: 'confirmed', paymentMethod: postEffects().ledgerMethod(payment.provider),
       paidVia: payment.provider, paidAmount: payment.amount, paidAt: new Date(),
-      paymentId: payment.id, updatedAt: new Date(),
+      paymentId: payment.id, confirmedAt: new Date(), confirmedByName: '線上付款', updatedAt: new Date(),
     });
-    return { relatedId: id };
+    // 營收（認列活動日、扣保險）、發入場券、試上名單與確認信：與櫃檯確認收款共用同一份；通用記帳略過
+    await postEffects().afterExperiencePaymentConfirmed(db, id, { staff: { id: null, name: '線上付款' }, wasAlreadyConfirmed: before.status === 'confirmed' });
+    return { relatedId: id, skipLedger: true };
   },
   course: async (db, payment) => {
     const id = payment.orderRef?.enrollmentId;
     if (!id) return { ok: false };
-    await db.collection('courseEnrollments').doc(id).update({
-      paymentStatus: 'confirmed',
+    const method = postEffects().ledgerMethod(payment.provider);
+    const ref = db.collection('courseEnrollments').doc(id);
+    await ref.update({
+      paymentStatus: 'confirmed', paymentMethod: method,
       paidVia: payment.provider, paidAmount: payment.amount, paidAt: new Date(),
       paymentId: payment.id, updatedAt: new Date(),
     });
-    // 分期報名：本次付的是第一期 → 標記該期已繳（營收由分期計畫以「最後一堂」認列，不走通用記帳）
-    let skipLedger = false;
+    const en = (await ref.get()).data() || {};
+    // 記帳：分期報名＝第一期標已繳（分期計畫自己以「最後一堂」認列）；一次付清＝課程費（不含工作坊保證金）認列在最後一堂
     if (payment.orderRef?.planId) {
       const installmentService = require('./installmentService');
-      const method = installmentService.VALID_PAYMENT_METHODS.includes(payment.provider) ? payment.provider : 'transfer';
-      try { await installmentService.markInstallmentPaid({ planId: payment.orderRef.planId, seq: payment.orderRef.seq || 1, paymentMethod: method, staffId: null }); skipLedger = true; }
-      catch (e) { if (e.code === 'ALREADY_PAID') skipLedger = true; else throw e; }
-    }
-    // 雙寫（Phase 1）：連動更新 courseRegistrations header 的 paymentStatus（比照 transfers.js
-    // 轉帳確認收款那條路徑，2026-08-22 補上——此前線上付款成功只更新場次副本，header 永遠卡在
-    // pending，任一 provider 真的開通前必須補齊，見 [[payment-integration-project]] 記錄的已知缺口）
-    try {
-      const enDoc = await db.collection('courseEnrollments').doc(id).get();
-      if (enDoc.exists) {
-        const en = enDoc.data();
-        if (en.memberId && en.courseId) {
-          const { updateRegistrationStatusByCourseMember } = require('./courseRegistrationService');
-          await updateRegistrationStatusByCourseMember(db, en.memberId, en.courseId, {
-            paymentStatus: 'confirmed', paymentConfirmed: true,
-          });
-        }
+      try { await installmentService.markInstallmentPaid({ planId: payment.orderRef.planId, seq: payment.orderRef.seq || 1, paymentMethod: method, staffId: null }); }
+      catch (e) { if (e.code !== 'ALREADY_PAID') throw e; }
+    } else {
+      const fee = Math.max(0, Number(payment.amount) - (Number(en.depositAmount) || 0));
+      if (fee > 0) {
+        await recordTransaction(db, {
+          gymId: payment.gymId, type: 'course', totalAmount: fee, paymentMethod: method,
+          memberId: en.memberId, memberName: en.memberName || payment.memberName || '',
+          relatedId: en.courseId, notes: `課程報名（線上付款）：${en.courseName || ''}`,
+          recognitionDate: await postEffects().courseRecognitionDate(db, en.courseId).catch(() => null),
+        });
       }
-    } catch (e2) { console.error('[雙寫] header 線上付款確認更新失敗（不影響付款本身）:', e2.message); }
-    return { relatedId: id, skipLedger };
+    }
+    // 重疊補償、header 同步、保證金、含入場券、確認信：與櫃檯確認收款共用同一份
+    await postEffects().afterCoursePaymentConfirmed(db, id, { fb: { memberId: payment.memberId, memberName: payment.memberName, gymId: payment.gymId } });
+    return { relatedId: id, skipLedger: true };
   },
   pass: async (db, payment) => {
     const id = payment.orderRef?.passId;
@@ -177,7 +179,7 @@ const orderHandlers = {
     const { planId, seq } = payment.orderRef || {};
     if (!planId || seq == null) return { ok: false };
     const installmentService = require('./installmentService');
-    const method = installmentService.VALID_PAYMENT_METHODS.includes(payment.provider) ? payment.provider : 'transfer';
+    const method = postEffects().ledgerMethod(payment.provider);
     try {
       await installmentService.markInstallmentPaid({ planId, seq, paymentMethod: method, staffId: null });
     } catch (e) { if (e.code !== 'ALREADY_PAID') throw e; }
@@ -188,11 +190,14 @@ const orderHandlers = {
     const id = payment.orderRef?.rentalId;
     if (!id) return { ok: false };
     await db.collection('equipmentRentals').doc(id).update({
-      paymentStatus: 'confirmed', status: 'active',
+      paymentStatus: 'confirmed', status: 'active', paymentMethod: postEffects().ledgerMethod(payment.provider),
       paidVia: payment.provider, paidAmount: payment.amount, paidAt: new Date(),
       paymentId: payment.id, updatedAt: new Date(),
     });
-    return { relatedId: id };
+    // 營收只記租金（押金是保證金、不算收入），type 'rental'——與櫃檯確認收款同一個函式；通用記帳略過
+    try { await require('../routes/rentals').recordRentalRevenue(db, id, { staffId: null, staffName: '線上付款' }); }
+    catch (e) { console.error('器材租借線上付款記帳失敗', e.message); }
+    return { relatedId: id, skipLedger: true };
   },
   checkin: async (db, payment) => {
     const id = payment.orderRef?.checkInId;
@@ -275,7 +280,7 @@ const orderHandlers = {
   rental_addon: async (db, payment) => {
     const { checkInId, addShoes, addChalk } = payment.orderRef || {};
     if (!checkInId) return { ok: false };
-    const method = require('./installmentService').VALID_PAYMENT_METHODS.includes(payment.provider) ? payment.provider : 'transfer';
+    const method = postEffects().ledgerMethod(payment.provider);
     try {
       await require('./checkin/flow').addRentalToCheckIn(checkInId, { addShoes, addChalk }, null, '會員線上付款', method);
       return { relatedId: checkInId, skipLedger: true };
@@ -318,13 +323,15 @@ const orderResolvers = {
     if (!doc.exists) throw { code: 'ENROLLMENT_NOT_FOUND', message: '找不到報名紀錄' };
     const e = doc.data();
     if (e.paymentStatus === 'confirmed') throw { code: 'ALREADY_PAID', message: '此報名已完成付款' };
+    // 工作坊保證金（有的話）隨本次一併收；課程費本身記營收、保證金不記
+    const deposit = Number(e.depositAmount) || 0;
     // 分期報名：線上先付第一期（其餘各期日後走分期繳款）
     const plan = await findCourseFirstPeriodPlan(db, e);
     if (plan) {
-      return { amount: plan.installments[0].amount, gymId: e.gymId || plan.gymId || null, memberId: e.memberId || null, memberName: e.memberName || '',
+      return { amount: plan.installments[0].amount + deposit, gymId: e.gymId || plan.gymId || null, memberId: e.memberId || null, memberName: e.memberName || '',
         orderRefExtra: { planId: plan.id, seq: 1 } };
     }
-    return { amount: e.enrollmentFee, gymId: e.gymId || null, memberId: e.memberId || null, memberName: e.memberName || '' };
+    return { amount: (Number(e.enrollmentFee) || 0) + deposit, gymId: e.gymId || null, memberId: e.memberId || null, memberName: e.memberName || '' };
   },
   pass: async (db, orderRef) => {
     const id = orderRef?.passId;
@@ -657,6 +664,14 @@ async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymI
   return payment;
 }
 
+// ── 試算（不建立付款單）：畫面顯示用金額與實際付款同一個來源（resolver），避免前端自己算的金額與後端不一致 ──
+async function quotePayment({ orderType, orderRef = {}, memberId = null }) {
+  const db = getDb();
+  if (!orderResolvers[orderType]) return null;
+  const ctx = await orderResolvers[orderType](db, orderRef, memberId);
+  return { amount: Number(ctx.amount) || 0 };
+}
+
 // ── 查詢付款 ──────────────────────────────────────────────────────
 async function getPayment(id) {
   const db = getDb();
@@ -828,4 +843,4 @@ async function refundOnlinePayment(paymentId, { staffId = null, staffName = null
   return { paymentId, amount: payment.amount, provider: payment.provider, method: manual ? 'manual' : 'api', refundTradeNo };
 }
 
-module.exports = { supportsAutoRefund, refundOnlinePayment, findCourseFirstPeriodPlan, createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };
+module.exports = { quotePayment, supportsAutoRefund, refundOnlinePayment, findCourseFirstPeriodPlan, createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };

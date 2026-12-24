@@ -2567,7 +2567,7 @@ async function handleEnrollAll(req, res) {
         fee, baseFee, renewalDiscount, renewalDiscountType, renewalRate, teamDiscount, discountResult, feeCalcNote,
       } = courseService.computeWeeklyCourseFee(course, { completedCount, totalCount, alumni, isTeam, categoryGroup: category?.group });
 
-      const willInstallment = course.installment?.enabled && req.body.paymentPlan === 'installment' && !req.body.deferPayment;
+      const willInstallment = course.installment?.enabled && req.body.paymentPlan === 'installment'; // deferPayment（線上付款）也可分期：線上先付第一期
 
       // ── 交易：去重 + 名額/候補判定 + 建立報名（原子，杜絕並發雙擊造成重複報名/重複收費）──
       // tx.get(query) 讓 Firestore 對查詢範圍做樂觀鎖：兩並發請求會有一方 abort+retry、
@@ -2735,7 +2735,7 @@ async function handleEnrollAll(req, res) {
         || course.unlimitedPracticeEnd
         || (futureSessions.length ? futureSessions[futureSessions.length - 1].date : null);
       // 分期：課程有開分期規則且會員選「分期」→ 建立分期計畫（第一期簽約當下收，各期記帳認列最後一堂）
-      const useCourseInstallment = !isWaitlist && course.installment?.enabled && req.body.paymentPlan === 'installment' && !req.body.deferPayment;
+      const useCourseInstallment = !isWaitlist && course.installment?.enabled && req.body.paymentPlan === 'installment'; // deferPayment（線上付款）也建分期計畫：第一期留 pending，由線上付款成功標記
       let coursePlan = null;
       if (fee > 0 && useCourseInstallment) {
         const installmentService = require('../services/installmentService');

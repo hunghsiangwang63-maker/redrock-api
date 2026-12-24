@@ -939,18 +939,8 @@ router.post('/registrations/:regId/confirm-payment',
           // 開票日不會再算進 payment.cash，原本（2026-08-23）的 cashAdjustedForInvoice 旗標＋沖銷機制已移除。
         } catch (e) { console.error('比賽現金寫入結帳加減項失敗', e.message); }
       }
-      // 記營收（預收，認列在比賽前一天）
-      try { await competitionService.recordCompetitionRevenue({ db, regId: req.params.regId, sign: 1, staffId: req.staff.id, staffName: req.staff.name }); }
-      catch (e) { console.error('比賽記帳失敗', e.message); }
-      // 比賽確認收款通知信（非同步、失敗不阻斷）
-      try {
-        const compDoc2 = await db.collection(COLLECTIONS.COMPETITIONS || 'competitions').doc(reg.competitionId).get();
-        const comp2 = compDoc2.exists ? compDoc2.data() : {};
-        require('../services/registrationNotify').notifyRegConfirmed({
-          to: reg.email, memberId: reg.memberId, memberName: reg.name || reg.memberName || '',
-          typeLabel: '比賽', itemName: comp2.name || reg.competitionName || '比賽', gymId: comp2.gymId, massage: false,
-        });
-      } catch (e) { console.error('[Email] 比賽確認通知', e.message); }
+      // 記營收（預收，認列在比賽前一天）＋確認收款通知信——與線上付款共用 services/postPaymentEffects.js
+      await require('../services/postPaymentEffects').afterCompetitionPaymentConfirmed(db, req.params.regId, { staff: req.staff });
       res.json({ success: true, message: '已確認收款', warning: competitionService.memberPaidMismatch(reg) });
     } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
   }

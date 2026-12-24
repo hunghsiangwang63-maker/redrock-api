@@ -40,6 +40,18 @@ router.get('/methods', authenticateAny, async (req, res) => {
   }
 });
 
+// ── 試算付款金額（畫面顯示用；與建立付款同一個後端算法，前端不再自己算）──
+router.post('/quote', authenticateAny, async (req, res) => {
+  try {
+    const q = await paymentService.quotePayment({ orderType: req.body.orderType, orderRef: req.body.orderRef || {}, memberId: req.member?.id || req.body.memberId || null });
+    if (!q) return res.status(404).json({ error: 'NO_RESOLVER' });
+    res.json(q);
+  } catch (err) {
+    if (err.code) return res.status(400).json(err);
+    res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
+  }
+});
+
 // ── 處理「需要退款」的線上付款（員工端待辦「線上付款需退款」）──────────────
 // body: { manual: true|false, reason }。manual=true＝館方已另行退款只做標記；false＝呼叫金流商退款 API。
 router.post('/:id/refund', authenticate, requireManager, auditLog('payment.refund'), async (req, res) => {

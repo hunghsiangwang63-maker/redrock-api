@@ -48,7 +48,9 @@ router.get('/:id', authenticateAny, async (req, res) => {
     if (req.member && p.memberId && p.memberId !== req.member.id)
       return res.status(403).json({ error: 'FORBIDDEN' });
     res.json({ id: p.id, status: p.status, amount: p.amount, provider: p.provider, paymentUrl: p.paymentUrl,
-      orderType: p.orderType, relatedId: p.relatedId || null, gymId: p.gymId || null, memberId: p.memberId || null });
+      orderType: p.orderType, relatedId: p.relatedId || null, gymId: p.gymId || null, memberId: p.memberId || null,
+      // 付款完成後要回到的頁面（僅允許站內 /member/ 路徑；例如入場頁續約附加付完款接著入場）
+      returnTo: (typeof p.orderRef?.returnTo === 'string' && /^\/member\/[A-Za-z0-9/_?=&.-]*$/.test(p.orderRef.returnTo)) ? p.orderRef.returnTo : null });
   } catch (err) {
     res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
   }

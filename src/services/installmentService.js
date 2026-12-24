@@ -111,7 +111,7 @@ const recordInstallmentCashAdjustment = async (plan, amount, paymentMethod, labe
 };
 
 // ── 建立分期付款計畫 ──────────────────────────────────────────────
-const createInstallmentPlan = async ({ memberId, memberName, gymId, relatedType, relatedId, itemName, recognitionDate, installments, firstPaymentMethod, staffId, staffName }) => {
+const createInstallmentPlan = async ({ memberId, memberName, gymId, relatedType, relatedId, itemName, recognitionDate, installments, firstPaymentMethod, staffId, staffName, skipFirstRevenue = false }) => {
   if (!['course', 'pass'].includes(relatedType)) {
     throw { code: 'INVALID_TYPE', message: 'relatedType 必須為 course 或 pass' };
   }
@@ -159,7 +159,8 @@ const createInstallmentPlan = async ({ memberId, memberName, gymId, relatedType,
 
   await db.collection(COLLECTIONS.INSTALLMENT_PLANS).doc(planId).set(plan);
   // 第一期營收記帳
-  if (firstPaymentMethod) {
+  // skipFirstRevenue：線上付款（paymentService.handleCallback 已依付款金額記帳）時避免首期重複記帳
+  if (firstPaymentMethod && !skipFirstRevenue) {
     try { await recordInstallmentRevenue(db, plan, periods[0], firstPaymentMethod, staffId, staffName); }
     catch (e) { console.error('[分期] 第一期記帳失敗', e.message); }
   }

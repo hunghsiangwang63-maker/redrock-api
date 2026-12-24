@@ -104,11 +104,31 @@ const orderHandlers = {
     const { computeRenewedEndDate } = require('./checkin/eligibility');
     const newEndDate = computeRenewedEndDate(cur.endDate, pt);
     const before = { endDate: cur.endDate, credits: cur.credits ?? null, originalCredits: cur.originalCredits ?? null };
+    // 分期續約：建分期計畫（首期＝本次線上付款，標已繳且不重複記帳；其餘各期日後繳）
+    let renewPlan = null;
+    if (payment.orderRef?.plan === 'installment' && pt.installment?.enabled) {
+      const installmentService = require('./installmentService');
+      const { taiwanToday } = require('../utils/taiwanDate');
+      const { getRenewalInfo } = require('./checkin/eligibility');
+      const { attachEffectiveEndDates } = require('./passExpiryService');
+      const [withEff] = await attachEffectiveEndDates([{ id: passDoc.id, ...cur }]);
+      const info = await getRenewalInfo(withEff);
+      const periods = info ? installmentService.buildRenewalPeriods(pt.installment, info.fullPrice, info.renewalPrice, taiwanToday()) : null;
+      if (periods) {
+        renewPlan = await installmentService.createInstallmentPlan({
+          memberId: payment.memberId, memberName: payment.memberName || cur.memberName || '',
+          gymId: payment.gymId, relatedType: 'pass', relatedId: id, itemName: `${pt.name}（續約）`,
+          recognitionDate: null, installments: periods,
+          firstPaymentMethod: payment.provider, staffId: null, staffName: '', skipFirstRevenue: true,
+        });
+      }
+    }
     await passRef.update({
       endDate: newEndDate,
       status: 'active',
       credits: pt.credits ?? cur.credits ?? null,
       originalCredits: pt.credits ?? cur.originalCredits ?? null,
+      ...(renewPlan ? { installmentPlanId: renewPlan.id } : {}),
       lastRenewedAt: new Date(), updatedAt: new Date(),
       lastOnlineRenewal: {
         paymentId: payment.id, provider: payment.provider, amount: payment.amount,
@@ -118,7 +138,8 @@ const orderHandlers = {
     // 定期票服務同意書（合約）PDF——比照 buy_pass（checkin/flow.js），線上續約完成後自動產生並寄送；
     // 非同步、失敗不阻斷續約本身。orderRef 由前端(MemberPassesPage.jsx)原樣送出並存在 payment 上，
     // 簽名資料（confirmedContractTerms 僅前端顯示層把關，後端不需驗證，比照週課報名既有慣例）。
-    (async () => {
+    // 入場頁「續約附加」不簽合約（與現場續約相同，orderRef.skipContract）；只有會員票券頁線上續約才產生合約
+    if (!payment.orderRef?.skipContract) (async () => {
       try {
         await require('./passContractService').issuePassContract({
           memberId: payment.memberId, memberName: payment.memberName || cur.memberName || '',
@@ -168,7 +189,7 @@ const orderHandlers = {
   // 改直接開一張單次入場券（30 天內任一天可用，validDate 不設 → 不受「限當天」限制，見 §12 修正說明）。
   entry: async (db, payment) => {
     const { gymId, entryType, rentShoes, rentChalk, partnerVendor, partnerGymMember, buyPassTypeId, discountCardId, baseEntryType,
-      baseAmount, passContractPortraitSignature, passContractGuardianSignature } = payment.orderRef || {};
+      baseAmount, passContractPortraitSignature, passContractGuardianSignature, paymentPlan, fullPassPrice } = payment.orderRef || {};
     const memberId = payment.memberId;
     if (!memberId || !gymId || !entryType) return { ok: false };
 
@@ -198,6 +219,9 @@ const orderHandlers = {
       baseAmount: Number.isFinite(Number(baseAmount)) ? Number(baseAmount) : payment.amount,
       passContractPortraitSignature: entryType === 'buy_pass' ? (passContractPortraitSignature || null) : null,
       passContractGuardianSignature: entryType === 'buy_pass' ? (passContractGuardianSignature || null) : null,
+      // 定期票分期購買：本券付款金額＝首期；兌換開通時依 fullPassPrice 建分期計畫（首期標已繳、不重複記帳）
+      passPaymentPlan: entryType === 'buy_pass' && paymentPlan === 'installment' ? 'installment' : 'full',
+      fullPassPrice: entryType === 'buy_pass' && paymentPlan === 'installment' ? (Number(fullPassPrice) || null) : null,
       // 2026-08-23：付款當下一併選了租借器材（金額已在 orderResolvers.entry 併入 payment.amount）——
       // 記在票上供 redeem（checkin/flow.js createPendingCheckIn）時權威判斷「租借已預繳、不再收費」，
       // 也讓自動產生 QR 那一步（會員 App 導回、React state 已因整頁重載被重置）知道要帶入哪些租借項目。
@@ -290,7 +314,17 @@ const orderResolvers = {
     const info = await getRenewalInfo(withEff);
     if (!info) throw { code: 'RENEW_NOT_OPEN', message: '尚未到可續約時間（到期前14天內），或此票種不支援續約' };
     if (!(info.renewalPrice > 0)) throw { code: 'INVALID_AMOUNT', message: '此票種續約金額為 0，無需線上付款' };
-    return { amount: info.renewalPrice, gymId: p.gymId || p.targetGymId || null, memberId: p.memberId || null, memberName: p.memberName || '' };
+    // 分期續約（入場頁「續約附加」可選）：線上先付首期，其餘各期日後走分期繳款
+    let payAmount = info.renewalPrice;
+    if (orderRef?.plan === 'installment') {
+      const ptDoc = await db.collection('passTypes').doc(p.passTypeId).get();
+      const inst = ptDoc.exists ? ptDoc.data().installment : null;
+      const { taiwanToday } = require('../utils/taiwanDate');
+      const periods = inst?.enabled ? require('./installmentService').buildRenewalPeriods(inst, info.fullPrice, info.renewalPrice, taiwanToday()) : null;
+      if (!periods || periods.length < 2) throw { code: 'INSTALLMENT_NOT_AVAILABLE', message: '此票種不支援分期續約' };
+      payAmount = periods[0].amount;
+    }
+    return { amount: payAmount, gymId: p.gymId || p.targetGymId || null, memberId: p.memberId || null, memberName: p.memberName || '' };
   },
   installment: async (db, orderRef) => {
     const { planId, seq } = orderRef || {};
@@ -345,6 +379,7 @@ const orderResolvers = {
 
     const { computePaidEntryAmount, computeBuyDiscountCardAmount, computeUseDiscountCardAmount, computeBuyPassAmount, getRentalPrice } = require('./checkin/pricing');
     let amount;
+    let fullPassPrice = null;
     if (entryType === 'discount_card') {
       // 使用（已持有的）優惠折扣券入場——付款前先驗證這張券真的屬於此會員、目前仍有效（未停用/
       // 未過期/仍有次數），與現場入場（checkin/flow.js createPendingCheckIn）同一套驗證來源
@@ -364,6 +399,17 @@ const orderResolvers = {
       const { isChild } = require('../utils/age');
       if (isChild(member)) throw { code: 'CHILD_NO_PASS', message: '未滿 13 歲無法購買定期票' };
       amount = (await computeBuyPassAmount(db, buyPassTypeId, gymId, member)).amount;
+      // 分期購買（線上先付首期，其餘各期日後走分期繳款）：付款金額＝首期；全額記在 fullPassPrice 供兌換時建分期計畫
+      if (orderRef?.paymentPlan === 'installment') {
+        const ptDoc = await db.collection('passTypes').doc(buyPassTypeId).get();
+        const pt = ptDoc.exists ? ptDoc.data() : null;
+        if (!pt?.installment?.enabled || !(amount > 0)) throw { code: 'INSTALLMENT_NOT_AVAILABLE', message: '此票種不支援分期' };
+        const { taiwanToday } = require('../utils/taiwanDate');
+        const periods = require('./installmentService').buildPeriodsFromConfig(pt.installment, amount, taiwanToday());
+        if (!periods || periods.length < 2) throw { code: 'INSTALLMENT_NOT_AVAILABLE', message: '此票種不支援分期' };
+        fullPassPrice = amount;
+        amount = periods[0].amount;
+      }
     } else {
       // 後端權威金額（含有效隊員 9 折 + 舊卡8折不適用線上；友館隊員(9折)/特約廠商(−N) 為會員自行申報，
       // 2026-08-24 起線上付款亦支援——與現金/pending-checkin 走同一套 computePaidEntryAmount opts，
@@ -391,7 +437,7 @@ const orderResolvers = {
         throw { code: 'CONTRACT_GUARDIAN_REQUIRED', message: '未成年購買定期票須有法定代理人簽名' };
     }
     return { amount: amount + rentalAmount, gymId, memberId, memberName: member.name || '',
-      orderRefExtra: { baseAmount: amount, rentalAmount } };
+      orderRefExtra: { baseAmount: amount, rentalAmount, ...(fullPassPrice ? { fullPassPrice } : {}) } };
   },
 };
 

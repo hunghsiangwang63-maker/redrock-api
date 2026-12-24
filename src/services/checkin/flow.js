@@ -501,6 +501,20 @@ const confirmCheckIn = async (qrToken, staffId, staffName, staffGymId = null, is
           ? dayjs(startDate).add(pt.durationMonths, 'month').format('YYYY-MM-DD')
           : dayjs(startDate).add(pt.durationDays || 0, 'day').format('YYYY-MM-DD');
         const newPassId = uuidv4();
+        // 分期購買：付款時只收首期；這裡建分期計畫（首期標已繳、營收已由線上付款記帳 → skipFirstRevenue）
+        let onlinePlan = null;
+        if (ticketData.passPaymentPlan === 'installment' && ticketData.fullPassPrice > 0 && pt.installment?.enabled) {
+          const installmentService = require('../installmentService');
+          const periods = installmentService.buildPeriodsFromConfig(pt.installment, ticketData.fullPassPrice, startDate);
+          if (periods) {
+            onlinePlan = await installmentService.createInstallmentPlan({
+              memberId: pending.memberId, memberName: pending.memberName || '',
+              gymId: pending.gymId, relatedType: 'pass', relatedId: newPassId, itemName: pt.name,
+              recognitionDate: null, installments: periods,
+              firstPaymentMethod: ticketData.paymentMethod || 'transfer', staffId, staffName, skipFirstRevenue: true,
+            });
+          }
+        }
         await db.collection(COLLECTIONS.MEMBER_PASSES).doc(newPassId).set({
           id: newPassId, memberId: pending.memberId, gymId: pending.gymId,
           passTypeId: ticketData.grantsPassTypeId, passTypeName: pt.name, scope: pt.scope,
@@ -508,7 +522,7 @@ const confirmCheckIn = async (qrToken, staffId, staffName, staffGymId = null, is
           startDate, endDate,
           credits: pt.credits ?? null, originalCredits: pt.credits ?? null,
           status: 'active', paymentId: checkInId, paymentStatus: 'confirmed',
-          installmentPlanId: null,
+          installmentPlanId: onlinePlan?.id || null,
           soldByStaffId: staffId || null, notes: '線上付款購買（入場時開通）', createdAt: now, updatedAt: now,
         });
         try { await require('../passOverlapService').applyCourseOverlapForMember(pending.memberId); }
@@ -520,8 +534,8 @@ const confirmCheckIn = async (qrToken, staffId, staffName, staffGymId = null, is
             await require('../passContractService').issuePassContract({
               memberId: pending.memberId, memberName: pending.memberName || '',
               passTypeName: pt.name, scope: pt.scope, targetGymId: pt.targetGymId || null,
-              startDate, endDate, fee: ticketData.baseAmount ?? ticketData.amount ?? 0, paymentMethod: ticketData.paymentMethod,
-              gymId: pending.gymId, installments: null,
+              startDate, endDate, fee: onlinePlan ? ticketData.fullPassPrice : (ticketData.baseAmount ?? ticketData.amount ?? 0), paymentMethod: ticketData.paymentMethod,
+              gymId: pending.gymId, installments: onlinePlan?.installments || null,
               portraitSignature: ticketData.passContractPortraitSignature || null,
               guardianSignature: ticketData.passContractGuardianSignature || null,
             });

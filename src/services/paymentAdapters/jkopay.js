@@ -47,6 +47,7 @@
  * 參考：https://open-doc.jkos.com/?docs=線上支付onlinepay（訂單創建/查詢 API、加簽加密說明、API Response Code）
  */
 const crypto = require('crypto');
+const { paymentFetch } = require('../../utils/paymentFetch');
 const dayjs = require('dayjs');
 
 const BASE_URL = process.env.JKOPAY_API_HOST || null; // 街口無公開通用網域，須由合約取得後設定
@@ -75,7 +76,7 @@ async function callApi(method, path, { apiKey, secret, bodyObj, queryStr }) {
   const payloadStr = isGet ? (queryStr || '') : JSON.stringify(bodyObj || {});
   const digest = sign(secret, payloadStr);
   const url = isGet ? `${BASE_URL}${path}?${queryStr}` : `${BASE_URL}${path}`;
-  const res = await fetch(url, {
+  const res = await paymentFetch(url, {
     method,
     headers: { 'Content-Type': 'application/json', 'api-key': apiKey, digest },
     body: isGet ? undefined : payloadStr,

@@ -16,6 +16,7 @@
  *    4. 於 PaymentFlow 將 linepay 的 enabled 改為 true（並移除 mock 的 dev-only 後上線）
  */
 const crypto = require('crypto');
+const { paymentFetch } = require('../../utils/paymentFetch');
 
 const BASE_URL = process.env.LINEPAY_ENV === 'production'
   ? 'https://api-pay.line.me'
@@ -61,7 +62,7 @@ module.exports = {
     };
     const bodyStr = JSON.stringify(body);
     const nonceVal = nonce;
-    const res = await fetch(`${BASE_URL}${uri}`, {
+    const res = await paymentFetch(`${BASE_URL}${uri}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -96,7 +97,7 @@ module.exports = {
     const nonce = crypto.randomUUID();
     const body = { amount: payment.amount, currency: 'TWD' }; // 權威金額來自 payment 文件
     const bodyStr = JSON.stringify(body);
-    const res = await fetch(`${BASE_URL}${uri}`, {
+    const res = await paymentFetch(`${BASE_URL}${uri}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

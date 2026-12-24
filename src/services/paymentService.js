@@ -781,4 +781,51 @@ async function refundEntryTicket(ticketId, { staffId = null, staffName = null, r
   return { ticketId, provider: payment.provider, amount: payment.amount, refundTradeNo: refundResult.refundTradeNo || null };
 }
 
-module.exports = { findCourseFirstPeriodPlan, createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };
+// 哪些付款方式有「自動線上退款」（adapter 有實作 refundPayment）——列表／畫面用，不寫死 provider 名單
+function supportsAutoRefund(provider) {
+  return typeof adapters[provider]?.refundPayment === 'function' && provider !== 'taiwanpay';
+}
+
+// ── 處理「需要退款」的線上付款（付款成功但業務已無法完成，例如補租重複付款；payments.needsRefund=true）──
+// manual=true：館方已用其他方式（匯款等）退給會員，只標記完成；否則呼叫 provider 的退款 API 真的退。
+// 兩者都會：付款單標 refunded、記一筆負向營收（沖銷付款時入帳的那筆）。冪等：已退款者擋下。
+async function refundOnlinePayment(paymentId, { staffId = null, staffName = null, reason = '', manual = false } = {}) {
+  const db = getDb();
+  const ref = db.collection('payments').doc(paymentId);
+  const doc = await ref.get();
+  if (!doc.exists) throw { code: 'PAYMENT_NOT_FOUND', message: '找不到付款單' };
+  const payment = doc.data();
+  if (payment.status === 'refunded') throw { code: 'ALREADY_REFUNDED', message: '此付款已退款' };
+  if (payment.status !== 'paid') throw { code: 'PAYMENT_NOT_PAID', message: `付款狀態為 ${payment.status}，無法退款` };
+  // 只處理被系統標記「需退款」的付款，避免誤退業務已正常完成的付款（入場券退款另走 refundEntryTicket）
+  if (payment.needsRefund !== true) throw { code: 'NOT_FLAGGED_FOR_REFUND', message: '此付款沒有被標記為需退款，無法在這裡退款' };
+
+  let refundTradeNo = null;
+  if (!manual) {
+    const adapter = adapters[payment.provider];
+    if (!supportsAutoRefund(payment.provider)) throw { code: 'REFUND_NOT_SUPPORTED', message: `${payment.provider} 尚未支援自動線上退款，請改用「已手動退款」` };
+    const gymSettings = await loadGymPaymentSettings(db, payment.gymId);
+    const r = await adapter.refundPayment({
+      platformOrderId: payment.id, providerTxnId: payment.providerTxnId,
+      refundOrderId: `refund-${payment.id}`, refundAmount: payment.amount, gymSettings,
+    });
+    refundTradeNo = r.refundTradeNo || null;
+  }
+  const now = new Date();
+  await ref.update({
+    status: 'refunded', needsRefund: false, refundedAt: now, refundedBy: staffId, refundedByName: staffName || '',
+    refundMethod: manual ? 'manual' : 'api', refundTradeNo, refundReason: reason || payment.businessError || '', updatedAt: now,
+  });
+  if (payment.gymId) {
+    await recordTransaction(db, {
+      gymId: payment.gymId, type: 'refund', totalAmount: -Number(payment.amount),
+      paymentMethod: payment.provider, memberId: payment.memberId, memberName: payment.memberName,
+      relatedId: payment.relatedId || payment.id,
+      notes: `線上付款退款（${payment.provider}${manual ? '・手動' : ''}）${reason ? '：' + reason : (payment.businessError ? '：' + payment.businessError : '')}`,
+      staffId, staffName: staffName || '',
+    });
+  }
+  return { paymentId, amount: payment.amount, provider: payment.provider, method: manual ? 'manual' : 'api', refundTradeNo };
+}
+
+module.exports = { supportsAutoRefund, refundOnlinePayment, findCourseFirstPeriodPlan, createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };

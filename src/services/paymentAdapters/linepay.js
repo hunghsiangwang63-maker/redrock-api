@@ -82,6 +82,32 @@ module.exports = {
     };
   },
 
+  // 退款：LINE Pay Refund API（POST /v3/payments/{transactionId}/refund；省略 refundAmount＝全額退款）。
+  // transactionId＝付款成功後存在 payment.providerTxnId 的 LINE 交易序號。
+  async refundPayment({ providerTxnId, refundAmount, gymSettings }) {
+    const { channelId, channelSecret } = creds(gymSettings);
+    if (!providerTxnId) throw { code: 'LINEPAY_NO_TRANSACTION', message: '找不到 LINE Pay 交易序號，無法自動退款' };
+    const uri = `/v3/payments/${providerTxnId}/refund`;
+    const nonce = crypto.randomUUID();
+    const body = refundAmount ? { refundAmount: Math.round(refundAmount) } : {};
+    const bodyStr = JSON.stringify(body);
+    const res = await paymentFetch(`${BASE_URL}${uri}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-LINE-ChannelId': channelId,
+        'X-LINE-Authorization-Nonce': nonce,
+        'X-LINE-Authorization': sign(channelSecret, uri, bodyStr, nonce),
+      },
+      body: bodyStr,
+    });
+    const data = await res.json();
+    if (data.returnCode !== '0000') {
+      throw { code: 'LINEPAY_REFUND_FAILED', message: data.returnMessage || `LINE Pay 退款失敗（代碼 ${data.returnCode}）` };
+    }
+    return { refundTradeNo: data.info?.refundTransactionId ? String(data.info.refundTransactionId) : null, raw: { returnCode: data.returnCode } };
+  },
+
   // LINE 導回 confirmUrl 時，從 query 取出我方 orderId（不需金鑰）
   extractOrderId(req) {
     return req.query?.orderId || req.body?.orderId || null;

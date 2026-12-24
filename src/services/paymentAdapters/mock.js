@@ -16,6 +16,10 @@ module.exports = {
     };
   },
 
+  async refundPayment({ platformOrderId }) {
+    return { refundTradeNo: `MOCK-REFUND-${platformOrderId}`, raw: null };
+  },
+
   extractOrderId(req) {
     return req.body?.paymentId || req.query?.paymentId || null;
   },

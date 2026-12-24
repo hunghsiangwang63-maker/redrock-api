@@ -8,7 +8,7 @@
  */
 const express = require('express');
 const router = express.Router();
-const { authenticateAny } = require('../middleware/auth');
+const { authenticateAny, authenticate, requireManager, auditLog } = require('../middleware/auth');
 const paymentService = require('../services/paymentService');
 
 // ── 建立付款 ──────────────────────────────────────────────────────
@@ -36,6 +36,24 @@ router.get('/methods', authenticateAny, async (req, res) => {
     const methods = await paymentService.getAvailableMethods(req.query.gymId || null);
     res.json({ methods });
   } catch (err) {
+    res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
+  }
+});
+
+// ── 處理「需要退款」的線上付款（員工端待辦「線上付款需退款」）──────────────
+// body: { manual: true|false, reason }。manual=true＝館方已另行退款只做標記；false＝呼叫金流商退款 API。
+router.post('/:id/refund', authenticate, requireManager, auditLog('payment.refund'), async (req, res) => {
+  try {
+    const p = await paymentService.getPayment(req.params.id);
+    if (!p) return res.status(404).json({ error: 'NOT_FOUND', message: '找不到付款單' });
+    const { blockOtherGym } = require('../utils/gymScope');
+    if (blockOtherGym(req, res, p.gymId)) return;
+    const r = await paymentService.refundOnlinePayment(req.params.id, {
+      staffId: req.staff.id, staffName: req.staff.name, reason: String(req.body?.reason || '').slice(0, 200), manual: req.body?.manual === true,
+    });
+    res.json({ ...r, message: r.method === 'manual' ? '已標記為手動退款' : '已透過金流商退款' });
+  } catch (err) {
+    if (err.code) return res.status(400).json(err);
     res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
   }
 });

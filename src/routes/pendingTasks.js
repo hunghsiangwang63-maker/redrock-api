@@ -73,6 +73,7 @@ router.get('/', authenticate, async (req, res) => {
     const expTaskPromise = withGym(db.collection('experienceBookings')).select(...EXP_TASK_FIELDS).get();
     const transferConfirmPromise = withGym(db.collection('transferRecords').where('status', '==', 'pending')).get();
     const ticketApprovalPromise = withGym(db.collection('singleEntryTickets').where('status', '==', 'pending_approval')).get();
+    const paymentRefundPromise = withGym(db.collection('payments').where('needsRefund', '==', true)).get();
     const fallTestPromise = withGym(db.collection('fallTestBookings').where('status', '==', 'pending')).get();
     const installmentPromise = db.collection('installmentPlans').where('status', 'in', ['active', 'overdue']).get();
     const inquiryPromise = withGym(db.collection('memberInquiries').where('status', '==', 'pending')).get();
@@ -184,6 +185,26 @@ router.get('/', authenticate, async (req, res) => {
         });
       });
     } catch(e) {}
+
+    // 線上付款需退款：付款成功但業務已無法完成（如補租重複付款）。員工按「線上退款」或「已手動退款」後消失
+    try {
+      const snap = await paymentRefundPromise;
+      const { supportsAutoRefund } = require('../services/paymentService');
+      snap.forEach(d => {
+        const p = d.data();
+        if (p.status !== 'paid') return;
+        const ts = p.paidAt?.toMillis ? p.paidAt.toMillis() / 1000 : (p.paidAt?._seconds || 0);
+        tasks.push({
+          id: `payRefund_${d.id}`, type: 'payment_refund', targetId: d.id,
+          title: '線上付款需退款',
+          desc: `${p.memberName || ''} — NT$${p.amount}（${p.provider}）· ${p.orderType === 'rental_addon' ? '補租器材重複付款' : (p.businessError || '付款後無法完成')}`,
+          date: ts ? new Date(ts * 1000).toISOString().slice(0, 10) : today, createdAt: ts,
+          gymId: p.gymId || null, memberName: p.memberName,
+          link: '/staff/pending',
+          record: { id: d.id, amount: p.amount, provider: p.provider, orderType: p.orderType, businessError: p.businessError || null, memberName: p.memberName || '', autoRefund: supportsAutoRefund(p.provider) },
+        });
+      });
+    } catch(e) { console.error('[待辦] 線上付款需退款載入失敗', e.message); }
 
     // 比賽退費待處理（會員取消報名且已收過款 → 需人工匯退款；員工按「退費已處理」後消失）
     try {

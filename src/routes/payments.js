@@ -45,7 +45,7 @@ router.get('/:id', authenticateAny, async (req, res) => {
   try {
     const p = await paymentService.getPayment(req.params.id);
     if (!p) return res.status(404).json({ error: 'NOT_FOUND' });
-    if (req.member && p.memberId && p.memberId !== req.member.id)
+    if (req.member && p.memberId && p.memberId !== req.member.id && p.payerMemberId !== req.member.id)
       return res.status(403).json({ error: 'FORBIDDEN' });
     res.json({ id: p.id, status: p.status, amount: p.amount, provider: p.provider, paymentUrl: p.paymentUrl,
       orderType: p.orderType, relatedId: p.relatedId || null, gymId: p.gymId || null, memberId: p.memberId || null,

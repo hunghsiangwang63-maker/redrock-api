@@ -567,6 +567,8 @@ async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymI
     provider, status: 'pending',
     amount: Number(finalAmount), currency: 'TWD',
     gymId: finalGymId, memberId: finalMemberId, memberName: finalMemberName,
+    // 實際發起付款的登入者（家長代子女付款時 memberId 是被付款的子女，查詢付款結果要認發起者）
+    payerMemberId: memberId || null,
     orderType, orderRef: storedOrderRef,
     relatedId: null, providerTxnId: null, paymentUrl: null,
     idempotencyKey: paymentId,

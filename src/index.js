@@ -377,6 +377,11 @@ if (require.main === module) {
       const r = await require('./services/checkinService').sweepFallTestExtensions();
       if (r.extendedMembers > 0) console.log(`[墜測延長] 掃描 ${r.scanned}、延長 ${r.extendedMembers} 位：${r.detail.map(d => d.memberId.slice(0, 8) + '→' + d.newExpiresAt).join('、')}`);
     } catch (e) { console.error('[墜測延長] 失敗', e.message); }
+    // 漏結帳提醒：近 7 天內有營業跡象（入場／草稿／營收）卻沒完成結帳的日子，通知超級管理員（每館每天只通知一次）
+    try {
+      const r = await require('./services/settlementReminderService').remindMissedSettlements();
+      if (r.notified > 0) console.log(`[漏結帳提醒] 發現 ${r.missed} 筆、新通知 ${r.notified} 筆`);
+    } catch (e) { console.error('[漏結帳提醒] 失敗', e.message); }
     // 結帳暫存檔（draft）清理：只保留今天與最近三天，刪更舊的未結帳暫存（settled 永不刪）
     try {
       await require('./services/settlementService').sweepStaleSettlementDrafts();

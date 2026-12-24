@@ -1888,3 +1888,11 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - ✅ **小蜘蛛人集點卡（第二期，新竹）**：每次給 1 點、每學期（梯次）一張卡、每張最多 100 點、兌換期限＝梯次結束後 2 個月。給點＝任何員工，兌換＝櫃檯，獎品維護與作廢＝管理員／館長。端點 `/stamp-card`，集合 `stampLedger`（只增不改）、`stampRewards`；員工端「等級考核」頁學員旁「⭐ N 點」＋管理員「獎品設定」分頁；會員端等級卡內集點卡。**上線時沒有任何獎品，管理員要先新增。**
 - ⚠ **提交紀律**：這兩項開發時 `git add -A` 曾把未追蹤的 `scratchpad/` 一併提交（內含舊資料備份），推送前發現並重做提交，未推送；之後一律用明確檔名 `git add`。
 
+
+## 目前進度（2026-12-24）— 金流（LINE Pay／街口）固定 IP 轉送主機＋攀岩隊申請頁個人資料確認
+> LINE Pay 回覆：給 sandbox（https://developers-pay.line.me/sandbox）、**要求固定 IP 白名單**、新線上帳號一組或兩組皆可（**使用者決定兩組：新竹、士林各一**，款項分開入帳）。Railway 固定 IP 要 Pro（US$20/月，使用者不升級），改用自建轉送主機。街口也要重新接回（白名單 IP 要改成新 IP）。
+- ✅ **轉送主機（DigitalOcean，新加坡 SGP1，Ubuntu 24.04，512MB，US$4/月）**：公開 IP **`167.71.223.110`**（要給 LINE Pay／街口登記白名單）；**不要刪除主機重建，否則 IP 會變**。服務＝tinyproxy（埠 8888，帳密驗證，只放行 `api-pay.line.me`、`sandbox-api-pay.line.me`、`onlinepay.jkopay.com`、`uat-onlinepay.jkopay.app`，其他網站一律擋；設定在主機 `/etc/tinyproxy/`，改放行名單改 `filter` 後 `systemctl restart tinyproxy`）；防火牆只開 22、8888；SSH 只能用金鑰登入（私鑰 `~/.ssh/do_linepay_proxy`，在使用者 Mac，不入版控）。**轉送網址（含密碼）在 Mac `~/.config/linepay-proxy/proxy-url.txt`**，已設到 Railway 與 Render 的環境變數 **`PAYMENT_PROXY_URL`**（沒設就直連，行為與以前相同）。主機上另有 DigitalOcean 的內部 VPC IP（10.x），不用管。
+- ✅ **程式**：`utils/paymentFetch.js`（undici `ProxyAgent`）；`paymentAdapters/linepay.js` 兩處、`jkopay.js` 一處改用；新增套件 `undici@6`。實測：經轉送連 LINE Pay sandbox／正式、街口正式與測試網域皆通，不在名單的網站與錯誤密碼被擋；主機紀錄看得到連線。**尚未用真實金鑰打過金流商 API（白名單與 Channel 金鑰都還沒有）。**
+- 📌 **街口**：`JKOPAY_API_HOST=https://onlinepay.jkopay.com` 仍在 Railway（Render 上未確認）。**舊問題**：10/13 關掉街口線上入場是因為 iPhone 付完款停在街口 App、不會回網頁、客人沒看到 QR；方向已與使用者討論——付款成功後後端本來就會自動開「已付款線上入場券」，前端要做「付款頁切回自動偵測並出示 QR」＋保底按鈕「已付款完成，點此出示入場 QR」（打開 App 時偵測到剛付款未使用的券就自動帶出），**不做自動入場**（會略過現場驗證學生／友館證明與租借）。前端入場頁的線上付款程式 10/23 已清掉，待 LINE Pay sandbox 測通後一起接回。
+- ⏳ **待辦**：①使用者回信 LINE Pay（兩組帳號、白名單 IP `167.71.223.110`）並通知街口改白名單②取得 sandbox Channel ID／Secret 後填進各館 `paymentSettings`③sandbox 端到端測試④重接前端付款畫面與已付款 QR 保底按鈕⑤街口要接回的情境與正式網域確認⑥DigitalOcean 第一筆 US$13.28 項目名稱使用者尚未確認（主機方案確為 US$4）。
+- 🆕 **攀岩隊申請頁**（後端 `074390b`、前端 `fe1782d`，已部署）：個人資料（性別、生日、手機、Email）自動帶入並需會員勾選確認，按「繼續填寫繳費資料」前先檢查身分證、地址等必填；後端要求 `profileConfirmed` 與性別、生日。

@@ -479,10 +479,47 @@ const getAllInstallmentPlans = async (status) => {
   const snap = await ref.get();
   const plans = snap.docs.map(d => ({ id: d.id, ...d.data() }));
   plans.sort((a, b) => (b.createdAt?._seconds || 0) - (a.createdAt?._seconds || 0));
+  // 補上「經手人姓名」（各期 paidBy 只存員工 id），供分期頁點已繳期別看付款資訊
+  try {
+    const ids = [...new Set(plans.flatMap(p => (p.installments || []).map(i => i.paidBy).filter(Boolean)))];
+    if (ids.length) {
+      const docs = await db.getAll(...ids.map(id => db.collection('staff').doc(id)));
+      const names = {}; docs.forEach(d => { if (d.exists) names[d.id] = d.data().name || ''; });
+      plans.forEach(p => (p.installments || []).forEach(i => { if (i.paidBy && names[i.paidBy]) i.paidByName = names[i.paidBy]; }));
+    }
+  } catch (e) { console.error('[分期] 補經手人姓名失敗（不影響列表）:', e.message); }
   return plans;
 };
 
+// 某分期計畫的付款佐證（轉帳單：銀行／末五碼／匯款日／實收；線上付款單）——點開已繳期別時才查
+const getInstallmentPaymentInfo = async (planId) => {
+  const db = getDb();
+  const doc = await db.collection(COLLECTIONS.INSTALLMENT_PLANS).doc(planId).get();
+  if (!doc.exists) throw { code: 'NOT_FOUND', message: '找不到此分期計畫' };
+  const plan = doc.data();
+  const ms = (t) => (t?.toMillis ? t.toMillis() : (t?._seconds ? t._seconds * 1000 : null));
+  const transfers = [];
+  if (plan.relatedType === 'course' && plan.memberId) {
+    // 轉帳單掛在「報名」上（refId＝報名 id）：先找此會員此課程的報名，再取其轉帳單
+    const enr = await db.collection('courseEnrollments').where('memberId', '==', plan.memberId).where('courseId', '==', plan.relatedId).get();
+    const enrIds = new Set(enr.docs.map(d => d.id));
+    if (enrIds.size) {
+      const snap = await db.collection('transferRecords').where('memberId', '==', plan.memberId).get();
+      snap.docs.map(d => d.data())
+        .filter(t => t.orderType === 'course' && enrIds.has(t.refId) && t.status !== 'rejected')
+        .forEach(t => transfers.push({ id: t.id, status: t.status, orderName: t.orderName || t.courseName || '', amount: t.amount ?? null,
+          confirmedAmount: t.confirmedAmount ?? null, paidAmount: t.paidAmount ?? null, bankName: t.bankName || null, bankLastFive: t.bankLastFive || null,
+          paymentDate: t.paymentDate || null, submittedAt: ms(t.submittedAt), confirmedAt: ms(t.confirmedAt), notes: t.notes || '' }));
+    }
+  }
+  const paySnap = plan.memberId ? await db.collection('payments').where('memberId', '==', plan.memberId).get() : { docs: [] };
+  const payments = paySnap.docs.map(d => d.data()).filter(p => p.orderRef?.planId === planId && p.status === 'paid')
+    .map(p => ({ id: p.id, provider: p.provider, amount: p.amount, seq: p.orderRef?.seq || null, paidAt: ms(p.paidAt), providerTxnId: p.providerTxnId || null }));
+  return { transfers, payments };
+};
+
 module.exports = {
+  getInstallmentPaymentInfo,
   buildPeriodsFromConfig,
   buildCoursePeriodsFromConfig,
   buildRenewalPeriods,

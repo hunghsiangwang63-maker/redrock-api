@@ -142,6 +142,16 @@ router.get('/', authenticate, checkPermission('installments.manage'), async (req
   }
 });
 
+// ── GET /installments/:planId/payment-info - 已繳期別的付款佐證（轉帳單／線上付款單）──
+router.get('/:planId/payment-info', authenticate, checkPermission('installments.manage'), async (req, res) => {
+  try {
+    res.json(await installmentService.getInstallmentPaymentInfo(req.params.planId));
+  } catch (err) {
+    if (err.code) return res.status(404).json(err);
+    res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
+  }
+});
+
 // ── POST /installments/run-overdue-check - 手動觸發逾期檢查（未來可接外部排程）──
 router.post('/run-overdue-check', authenticate, checkPermission('installments.manage'), async (req, res) => {
   try {

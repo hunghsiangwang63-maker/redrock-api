@@ -23,6 +23,17 @@ const adapters = {
   taiwanpay: require('./paymentAdapters/taiwanpay'), // 骨架：待收單銀行 API + 金鑰
 };
 
+// 課程分期：找出此報名對應、且「第一期尚未繳」的分期計畫（會員自助報名選分期時，第一期留 pending 待付款）
+async function findCourseFirstPeriodPlan(db, enrollment) {
+  if (!enrollment?.memberId || !enrollment?.courseId) return null;
+  const snap = await db.collection('installmentPlans').where('memberId', '==', enrollment.memberId).get();
+  const plans = snap.docs.map(d => d.data()).filter(p =>
+    p.relatedType === 'course' && p.relatedId === enrollment.courseId && p.status !== 'cancelled'
+    && (p.installments || [])[0]?.status === 'pending');
+  plans.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+  return plans[0] || null;
+}
+
 // 各 orderType 在「付款成功」時要完成的業務動作。
 // 回傳可含 { relatedId } 供記帳關聯。Phase 0 先放 mock；真實流程於 Phase 1+ 插入。
 const orderHandlers = {
@@ -58,6 +69,14 @@ const orderHandlers = {
       paidVia: payment.provider, paidAmount: payment.amount, paidAt: new Date(),
       paymentId: payment.id, updatedAt: new Date(),
     });
+    // 分期報名：本次付的是第一期 → 標記該期已繳（營收由分期計畫以「最後一堂」認列，不走通用記帳）
+    let skipLedger = false;
+    if (payment.orderRef?.planId) {
+      const installmentService = require('./installmentService');
+      const method = installmentService.VALID_PAYMENT_METHODS.includes(payment.provider) ? payment.provider : 'transfer';
+      try { await installmentService.markInstallmentPaid({ planId: payment.orderRef.planId, seq: payment.orderRef.seq || 1, paymentMethod: method, staffId: null }); skipLedger = true; }
+      catch (e) { if (e.code === 'ALREADY_PAID') skipLedger = true; else throw e; }
+    }
     // 雙寫（Phase 1）：連動更新 courseRegistrations header 的 paymentStatus（比照 transfers.js
     // 轉帳確認收款那條路徑，2026-08-22 補上——此前線上付款成功只更新場次副本，header 永遠卡在
     // pending，任一 provider 真的開通前必須補齊，見 [[payment-integration-project]] 記錄的已知缺口）
@@ -73,7 +92,7 @@ const orderHandlers = {
         }
       }
     } catch (e2) { console.error('[雙寫] header 線上付款確認更新失敗（不影響付款本身）:', e2.message); }
-    return { relatedId: id };
+    return { relatedId: id, skipLedger };
   },
   pass: async (db, payment) => {
     const id = payment.orderRef?.passId;
@@ -162,7 +181,8 @@ const orderHandlers = {
     try {
       await installmentService.markInstallmentPaid({ planId, seq, paymentMethod: method, staffId: null });
     } catch (e) { if (e.code !== 'ALREADY_PAID') throw e; }
-    return { relatedId: planId };
+    // markInstallmentPaid 已依分期規則記帳（課程認列最後一堂），通用記帳略過避免重複
+    return { relatedId: planId, skipLedger: true };
   },
   rental: async (db, payment) => {
     const id = payment.orderRef?.rentalId;
@@ -283,6 +303,12 @@ const orderResolvers = {
     if (!doc.exists) throw { code: 'ENROLLMENT_NOT_FOUND', message: '找不到報名紀錄' };
     const e = doc.data();
     if (e.paymentStatus === 'confirmed') throw { code: 'ALREADY_PAID', message: '此報名已完成付款' };
+    // 分期報名：線上先付第一期（其餘各期日後走分期繳款）
+    const plan = await findCourseFirstPeriodPlan(db, e);
+    if (plan) {
+      return { amount: plan.installments[0].amount, gymId: e.gymId || plan.gymId || null, memberId: e.memberId || null, memberName: e.memberName || '',
+        orderRefExtra: { planId: plan.id, seq: 1 } };
+    }
     return { amount: e.enrollmentFee, gymId: e.gymId || null, memberId: e.memberId || null, memberName: e.memberName || '' };
   },
   pass: async (db, orderRef) => {
@@ -647,8 +673,8 @@ async function handleCallback(provider, req) {
     if (relatedId !== (payment.relatedId || null)) {
       await ref.update({ relatedId });
     }
-    // 2) 寫入統一營收帳
-    await recordTransaction(db, {
+    // 2) 寫入統一營收帳（業務動作已自行依規則記帳者 skipLedger → 略過，避免重複計營收）
+    if (!business?.skipLedger) await recordTransaction(db, {
       gymId: payment.gymId,
       type: TYPE_MAP[payment.orderType] || 'product',
       totalAmount: payment.amount,

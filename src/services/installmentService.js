@@ -202,7 +202,7 @@ const cancelInstallmentPlan = async (db, planId, { reason = '取消', skipPaidRe
 };
 
 // ── 標記某期已繳款 ────────────────────────────────────────────────
-const markInstallmentPaid = async ({ planId, seq, paymentMethod, staffId, staffName, note }) => {
+const markInstallmentPaid = async ({ planId, seq, paymentMethod, staffId, staffName, note, skipCashAdjustment = false }) => {
   if (!VALID_PAYMENT_METHODS.includes(paymentMethod)) {
     throw { code: 'INVALID_PAYMENT_METHOD', message: '付款方式不正確' };
   }
@@ -241,7 +241,8 @@ const markInstallmentPaid = async ({ planId, seq, paymentMethod, staffId, staffN
     await recordInstallmentRevenue(db, { ...plan, installments: updatedInstallments }, paidPeriod, paymentMethod, staffId, staffName);
   } catch (e) { console.error('[分期] 繳款記帳失敗', e.message); }
   const paidNow = updatedInstallments.find(i => i.seq === seq);
-  await recordInstallmentCashAdjustment(plan, paidNow?.amount, paymentMethod, `第${seq}期`);
+  // skipCashAdjustment：呼叫端（如待收款確認）已自行寫入「現金補入」時略過，避免抽屜現金重複加
+  if (!skipCashAdjustment) await recordInstallmentCashAdjustment(plan, paidNow?.amount, paymentMethod, `第${seq}期`);
 
   // ⚠ 回傳的 plan.status 務必用剛算好的 newStatus，不能沿用更新前讀出的舊 plan.status
   // （2026-08-09 修：先前回傳一律是舊值，資料庫本身寫得對，只有回傳給呼叫端的這份資料是舊的）

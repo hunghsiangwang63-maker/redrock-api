@@ -742,4 +742,4 @@ async function refundEntryTicket(ticketId, { staffId = null, staffName = null, r
   return { ticketId, provider: payment.provider, amount: payment.amount, refundTradeNo: refundResult.refundTradeNo || null };
 }
 
-module.exports = { createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };
+module.exports = { findCourseFirstPeriodPlan, createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };

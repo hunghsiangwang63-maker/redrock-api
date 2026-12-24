@@ -91,6 +91,15 @@ router.post('/upload', authenticateAny, upload.single('screenshot'), async (req,
       [url] = await file.getSignedUrl({ action: 'read', expires: '2030-01-01' });
     }
 
+    // 課程分期報名：本次應收＝分期計畫第一期（不是全額）——以後端為準，不信前端傳來的 amount
+    let authoritativeAmount = null;
+    if (resolvedOrderType === 'course' && linkedOrder) {
+      try {
+        const plan = await require('../services/paymentService').findCourseFirstPeriodPlan(db, linkedOrder);
+        if (plan) authoritativeAmount = plan.installments[0].amount + (Number(linkedOrder.depositAmount) || 0);
+      } catch (e) { console.error('分期首期金額解析失敗（沿用前端金額）:', e.message); }
+    }
+
     // 建立轉帳紀錄
     const now = new Date();
     const transfer = {
@@ -102,7 +111,7 @@ router.post('/upload', authenticateAny, upload.single('screenshot'), async (req,
       orderName: orderName || courseName || '',
       enrollmentId: enrollmentId || null,
       courseId: courseId || null, courseName: courseName || '',
-      amount: Math.max(0, Math.min(parseInt(amount) || 0, 1000000)), // clamp：非負、上限 100 萬（防負數/超大值污染報表）
+      amount: authoritativeAmount != null ? authoritativeAmount : Math.max(0, Math.min(parseInt(amount) || 0, 1000000)), // clamp：非負、上限 100 萬（防負數/超大值污染報表）
       paymentMethod: 'transfer',
       screenshotUrl: url, screenshotPath: fileName,   // 無截圖則為 null
       bankLastFive: last5 || null,
@@ -267,6 +276,15 @@ router.put('/:id/confirm', authenticate, async (req, res) => {
       } else if (t.orderType === 'course' && t.refId) {
         // 課程營收已於報名時(courses.js enroll, deferPayment=false)記入(認列＝最後一堂課)，此處僅標記付款確認
         await db.collection('courseEnrollments').doc(t.refId).update({ paymentStatus: 'confirmed', ...clearReject, ...noteUpdate, ...pmUpdate, updatedAt: now });
+        // 分期報名：確認收款＝第一期已繳（營收依分期規則認列；現金補入由下方統一寫，這裡略過避免重複）
+        try {
+          const _en = (await db.collection('courseEnrollments').doc(t.refId).get()).data();
+          const _plan = await require('../services/paymentService').findCourseFirstPeriodPlan(db, _en);
+          if (_plan) {
+            const _is = require('../services/installmentService');
+            await _is.markInstallmentPaid({ planId: _plan.id, seq: 1, paymentMethod: _is.VALID_PAYMENT_METHODS.includes(pm) ? pm : 'transfer', staffId: req.staff.id, staffName: req.staff.name, skipCashAdjustment: true });
+          }
+        } catch (e) { if (e.code !== 'ALREADY_PAID') console.error('分期第一期標記已繳失敗（收款已確認）:', e.message); }
         // 付款方式更正：課程營收在報名當下已記帳（accrual）→ 一併回改既有交易（比照 8/27 手動修正的範圍）
         if (pmOverride) {
           try {

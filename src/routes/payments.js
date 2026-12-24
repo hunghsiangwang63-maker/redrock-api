@@ -47,10 +47,22 @@ router.get('/:id', authenticateAny, async (req, res) => {
     if (!p) return res.status(404).json({ error: 'NOT_FOUND' });
     if (req.member && p.memberId && p.memberId !== req.member.id)
       return res.status(403).json({ error: 'FORBIDDEN' });
-    res.json({ id: p.id, status: p.status, amount: p.amount, provider: p.provider, paymentUrl: p.paymentUrl });
+    res.json({ id: p.id, status: p.status, amount: p.amount, provider: p.provider, paymentUrl: p.paymentUrl,
+      orderType: p.orderType, relatedId: p.relatedId || null, gymId: p.gymId || null, memberId: p.memberId || null });
   } catch (err) {
     res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
   }
+});
+
+// ── LINE Pay 付款完成導回（用戶瀏覽器 GET）：確認請款 → 一律導向前端付款結果頁 ──────────────
+// 其他付款商的結果由 server-to-server callback 權威判定，瀏覽器只回前端結果頁；此路由僅 linepay 使用。
+// 不論確認成功或失敗都 302 回結果頁，由結果頁讀付款單狀態呈現（避免客人看到後端的 JSON）。
+router.get('/linepay/return', async (req, res) => {
+  const client = (process.env.CLIENT_URL || 'https://app.redrocktaiwan.com').replace(/\/$/, '');
+  const orderId = req.query?.orderId || '';
+  try { await paymentService.handleCallback('linepay', req); }
+  catch (err) { console.error('[linepay/return]', err.code || err.message); }
+  res.redirect(302, `${client}/payment/result?paymentId=${encodeURIComponent(orderId)}`);
 });
 
 // ── gateway 回呼（公開，adapter 內驗簽）────────────────────────────

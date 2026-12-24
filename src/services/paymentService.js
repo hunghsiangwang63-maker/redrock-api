@@ -167,7 +167,8 @@ const orderHandlers = {
   // （跟 checkin orderType 不同——checkin 是更新既有 checkIns 文件，entry 是全新的 pay-first 流程），
   // 改直接開一張單次入場券（30 天內任一天可用，validDate 不設 → 不受「限當天」限制，見 §12 修正說明）。
   entry: async (db, payment) => {
-    const { gymId, entryType, rentShoes, rentChalk, partnerVendor, partnerGymMember, buyPassTypeId, discountCardId, baseEntryType } = payment.orderRef || {};
+    const { gymId, entryType, rentShoes, rentChalk, partnerVendor, partnerGymMember, buyPassTypeId, discountCardId, baseEntryType,
+      baseAmount, passContractPortraitSignature, passContractGuardianSignature } = payment.orderRef || {};
     const memberId = payment.memberId;
     if (!memberId || !gymId || !entryType) return { ok: false };
 
@@ -193,6 +194,10 @@ const orderHandlers = {
       transferHistory: [],
       usedAt: null, usedCheckInId: null,
       amount: payment.amount, paymentMethod: payment.provider, paymentId: payment.id,
+      // 不含租借的入場／卡／票本體金額（amount 含租借費）；供兌換時建卡價格、合約費用使用
+      baseAmount: Number.isFinite(Number(baseAmount)) ? Number(baseAmount) : payment.amount,
+      passContractPortraitSignature: entryType === 'buy_pass' ? (passContractPortraitSignature || null) : null,
+      passContractGuardianSignature: entryType === 'buy_pass' ? (passContractGuardianSignature || null) : null,
       // 2026-08-23：付款當下一併選了租借器材（金額已在 orderResolvers.entry 併入 payment.amount）——
       // 記在票上供 redeem（checkin/flow.js createPendingCheckIn）時權威判斷「租借已預繳、不再收費」，
       // 也讓自動產生 QR 那一步（會員 App 導回、React state 已因整頁重載被重置）知道要帶入哪些租借項目。
@@ -377,7 +382,16 @@ const orderResolvers = {
     // 2026-09-12：改用 getRentalPrice()（管理員可調的動態設定），與現金/QR自助/事後補租共用
     // 同一份權威來源（原本這裡寫死 100/50，跟其他路徑各自維護、管理員調價只有部分路徑生效）。
     const rentalAmount = (rentShoes ? await getRentalPrice('shoes') : 0) + (rentChalk ? await getRentalPrice('chalk') : 0);
-    return { amount: amount + rentalAmount, gymId, memberId, memberName: member.name || '' };
+    // 購買定期票必須帶合約簽名（本人；未成年另需法定代理人）——付款頁整頁導轉後前端狀態會消失，
+    // 簽名隨 orderRef 存進付款單，入場兌換券時（flow.js grantsPassTypeId 分支）才產生合約 PDF。
+    if (entryType === 'buy_pass') {
+      if (!orderRef.passContractPortraitSignature) throw { code: 'CONTRACT_SIGNATURE_REQUIRED', message: '購買定期票須先簽署服務同意書' };
+      const { isMinor } = require('../utils/age');
+      if (typeof isMinor === 'function' && isMinor(member) && !orderRef.passContractGuardianSignature)
+        throw { code: 'CONTRACT_GUARDIAN_REQUIRED', message: '未成年購買定期票須有法定代理人簽名' };
+    }
+    return { amount: amount + rentalAmount, gymId, memberId, memberName: member.name || '',
+      orderRefExtra: { baseAmount: amount, rentalAmount } };
   },
 };
 
@@ -450,6 +464,22 @@ async function getAvailableMethods(gymId) {
 }
 
 // ── 建立付款 ──────────────────────────────────────────────────────
+// ── 付款完成後瀏覽器導回的網址（統一由後端組，前端不傳；各付款商共用）────────────────────
+// 之前由前端傳 returnUrls，但路由從未轉給 createPayment，adapter 只能 fallback 到前端根本沒有的
+// /payment/cancel，客人付完款（尤其 iPhone 停在街口 App 時）看不到任何結果。
+//   - 街口：result_url（server→server POST）維持預設的 /payments/jkopay/callback，不給 confirmUrl；
+//           result_display_url（瀏覽器導回）＝前端付款結果頁。
+//   - LINE Pay：用戶端以 GET 導回 confirmUrl，所以指到後端 /payments/linepay/return（確認請款後再導向結果頁）；
+//           cancelUrl（用戶取消）＝前端付款結果頁。
+function buildReturnUrls(provider, paymentId) {
+  const client = (process.env.CLIENT_URL || 'https://app.redrocktaiwan.com').replace(/\/$/, '');
+  const api = (process.env.API_URL || 'https://api.redrocktaiwan.com').replace(/\/$/, '');
+  const resultUrl = `${client}/payment/result?paymentId=${encodeURIComponent(paymentId)}`;
+  const urls = { cancelUrl: resultUrl, resultUrl };
+  if (provider === 'linepay') urls.confirmUrl = `${api}/payments/linepay/return`;
+  return urls;
+}
+
 async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymId = null, memberId = null, memberName = '', amount, returnUrls = {} }) {
   const db = getDb();
   if (!adapters[provider]) throw { code: 'INVALID_PROVIDER', message: '不支援的付款方式' };
@@ -471,6 +501,7 @@ async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymI
   }
   // 已註冊的 orderType 一律後端權威解析金額/場館/會員（前端不送）；未註冊者（mock）沿用傳入值
   let finalAmount = amount, finalGymId = gymId, finalMemberId = memberId, finalMemberName = memberName;
+  let storedOrderRef = orderRef;
   if (orderResolvers[orderType]) {
     // 第三參數 memberId：僅 entry（pay-first）用得到，取當下呼叫端的認證身份（不信 orderRef 內容）；
     // 其餘既有 resolver 不宣告第三參數，多傳不影響。
@@ -479,6 +510,7 @@ async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymI
     if (ctx.gymId != null) finalGymId = ctx.gymId;
     if (ctx.memberId != null) finalMemberId = ctx.memberId;
     if (ctx.memberName) finalMemberName = ctx.memberName;
+    if (ctx.orderRefExtra) storedOrderRef = { ...orderRef, ...ctx.orderRefExtra };
   }
   if (!(Number(finalAmount) > 0)) throw { code: 'INVALID_AMOUNT', message: '金額不正確' };
 
@@ -489,7 +521,7 @@ async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymI
     provider, status: 'pending',
     amount: Number(finalAmount), currency: 'TWD',
     gymId: finalGymId, memberId: finalMemberId, memberName: finalMemberName,
-    orderType, orderRef,
+    orderType, orderRef: storedOrderRef,
     relatedId: null, providerTxnId: null, paymentUrl: null,
     idempotencyKey: paymentId,
     rawCallback: null,
@@ -503,7 +535,7 @@ async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymI
     orderId: paymentId, amount: payment.amount,
     productName: `${orderType} 付款`,
     memberInfo: { memberId: finalMemberId, memberName: finalMemberName },
-    returnUrls, gymSettings,
+    returnUrls: buildReturnUrls(provider, paymentId), gymSettings,
   });
   payment.paymentUrl = r.paymentUrl || null;
   payment.providerTxnId = r.providerTxnId || null;
@@ -636,4 +668,4 @@ async function refundEntryTicket(ticketId, { staffId = null, staffName = null, r
   return { ticketId, provider: payment.provider, amount: payment.amount, refundTradeNo: refundResult.refundTradeNo || null };
 }
 
-module.exports = { createPayment, getPayment, handleCallback, getAvailableMethods, refundEntryTicket, PROVIDERS };
+module.exports = { createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };

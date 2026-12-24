@@ -491,7 +491,7 @@ const confirmCheckIn = async (qrToken, staffId, staffName, staffGymId = null, is
     // ⚠️ 僅支援一次付清（分期購買仍走櫃檯既有流程），故定期票分支不建 installmentPlanId。
     if (ticketData.grantsDiscountCard) {
       const { purchaseDiscountCard } = require('../discountCardService');
-      await purchaseDiscountCard({ memberId: pending.memberId, gymId: pending.gymId, staffId, price: ticketData.amount || 0, paymentId: checkInId });
+      await purchaseDiscountCard({ memberId: pending.memberId, gymId: pending.gymId, staffId, price: ticketData.baseAmount ?? ticketData.amount ?? 0, paymentId: checkInId });
     } else if (ticketData.grantsPassTypeId) {
       const ptDoc = await db.collection(COLLECTIONS.PASS_TYPES).doc(ticketData.grantsPassTypeId).get();
       if (ptDoc.exists) {
@@ -513,6 +513,20 @@ const confirmCheckIn = async (qrToken, staffId, staffName, staffGymId = null, is
         });
         try { await require('../passOverlapService').applyCourseOverlapForMember(pending.memberId); }
         catch (e) { console.error('課程重疊補償失敗（票已開立）:', e.message); }
+        // 定期票服務同意書（合約）PDF——線上付款購買者的簽名在付款時存於券上（ticketData.passContract*），
+        // 與現金流程相同：非同步、失敗不阻斷入場。
+        (async () => {
+          try {
+            await require('../passContractService').issuePassContract({
+              memberId: pending.memberId, memberName: pending.memberName || '',
+              passTypeName: pt.name, scope: pt.scope, targetGymId: pt.targetGymId || null,
+              startDate, endDate, fee: ticketData.baseAmount ?? ticketData.amount ?? 0, paymentMethod: ticketData.paymentMethod,
+              gymId: pending.gymId, installments: null,
+              portraitSignature: ticketData.passContractPortraitSignature || null,
+              guardianSignature: ticketData.passContractGuardianSignature || null,
+            });
+          } catch (e) { console.error('[定期票合約-線上付款] 呼叫失敗:', e.message); }
+        })();
       }
     } else if (ticketData.usesDiscountCardId) {
       // 2026-08-27：線上付款「使用（已持有的）優惠折扣券」入場——與 grantsDiscountCard（線上購買

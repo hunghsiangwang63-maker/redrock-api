@@ -17,7 +17,7 @@ const { COURSE_TYPES, parseBookingTime, courseTypeLabel, addExperienceToCourseAn
         updateExperienceSchedule, EXP_TICKET_COLL,
         cleanupExperienceCourseAndSchedule, syncExperienceTickets, voidExperienceTickets, buildInsuranceXlsBuffer,
         defaultSettings, recordExperienceRevenue, reverseExperienceRevenue } = require('../services/experienceService');
-const { isUnder4, isMinor } = require('../utils/age');
+const { isUnder4, isMinor, isYouthEligible } = require('../utils/age');
 const multer = require('multer');
 const { MAX_PARTICIPANTS, buildTemplateBuffer, parseParticipantsBuffer } = require('../utils/participantsSheet');
 const sheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
@@ -58,7 +58,7 @@ async function handleTrialBooking(req, res, db, memberId) {
     if (!guestBirthday) return res.status(400).json({ code:'MISSING_BIRTHDAY', message:'請填寫生日' });
     if (isUnder4(guestBirthday)) return res.status(400).json({ code:'AGE_UNDER_5', message:'未滿 4 歲無法報名課程/體驗' });
     // 防呆：小蜘蛛人／青少年（班別大類 group==='youth'）限未滿18歲試上
-    if (category?.group === 'youth' && !isMinor(guestBirthday)) return res.status(400).json({ code:'YOUTH_COURSE_AGE_LIMIT', message:'此課程限未滿 18 歲學員報名，請確認生日是否填寫正確' });
+    if (category?.group === 'youth' && !isYouthEligible(guestBirthday, category)) return res.status(400).json({ code:'YOUTH_COURSE_AGE_LIMIT', message:'此課程限未滿 18 歲學員報名，請確認生日是否填寫正確' });
     if (!signatureData) return res.status(400).json({ code:'CONSENT_REQUIRED', message:'請先完成簽名' });
     if (isMinor(guestBirthday) && !guardianSignature) return res.status(400).json({ code:'GUARDIAN_SIGNATURE_REQUIRED', message:'未滿 18 歲需法定代理人簽名' });
     if (!bankName || !String(bankName).trim()) return res.status(400).json({ code:'MISSING_BANK_NAME', message:'請填寫匯款銀行名稱' });
@@ -104,7 +104,7 @@ async function handleTrialBooking(req, res, db, memberId) {
     const _trialMember = await memberService.getMember(trialMemberId).catch(() => null);
     if (isUnder4(_trialMember)) return res.status(400).json({ code:'AGE_UNDER_5', message:'未滿 4 歲無法報名課程/體驗' });
     // 防呆：小蜘蛛人／青少年限未滿18歲試上——避免家長忘記選子女、用自己身分報名（同 handleEnrollAll 邏輯）
-    if (category?.group === 'youth' && !isMinor(_trialMember)) {
+    if (category?.group === 'youth' && !isYouthEligible(_trialMember, category)) {
       return res.status(400).json({ code:'YOUTH_COURSE_AGE_LIMIT', message:'此課程限未滿 18 歲學員報名，請確認報名對象是否正確選擇子女／生日是否填寫正確' });
     }
   }

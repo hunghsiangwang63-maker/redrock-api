@@ -19,7 +19,7 @@ const { checkMemberOwnership } = require('../utils/memberOwnership');
 const courseService = require('../services/courseService');
 const { createWeeklySessions, updateSession } = courseService;
 const memberService = require('../services/memberService');
-const { isUnder4, isMinor } = require('../utils/age');
+const { isUnder4, isMinor, isYouthEligible, youthAgeLimitText } = require('../utils/age');
 const { getDb, getStorage, COLLECTIONS } = require('../config/firebase');
 const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
@@ -2521,8 +2521,8 @@ async function handleEnrollAll(req, res) {
       // 用自己身分報名這類課程（僅擋會員自助/訪客；店員代辦不受限，見 !req.staff 用法同上方開放日 gate）。
       if (!req.staff && category?.group === 'youth') {
         const birthdayForCheck = isGuestEnroll ? req.body._guestBirthday : _attendee;
-        if (!isMinor(birthdayForCheck)) {
-          return res.status(400).json({ code: 'YOUTH_COURSE_AGE_LIMIT', message: '此課程限未滿 18 歲學員報名，請確認報名對象是否正確選擇子女／生日是否填寫正確' });
+        if (!isYouthEligible(birthdayForCheck, category)) {
+          return res.status(400).json({ code: 'YOUTH_COURSE_AGE_LIMIT', message: category?.ageMax ? `此課程限 ${youthAgeLimitText(category)}學員報名，請確認報名對象是否正確選擇／生日是否填寫正確` : '此課程限未滿 18 歲學員報名，請確認報名對象是否正確選擇子女／生日是否填寫正確' });
         }
       }
 

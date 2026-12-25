@@ -2694,6 +2694,7 @@ const _computeCourses = async (gymId, _cacheKey, _categoryId = null) => {
       hasFutureSession: !!hasFutureSessionByCourse[c.id], // 依真實場次資料判斷是否還有未來場次（見上方註解）
       categoryName: cat?.name || null,
       categoryGroup: cat?.group || null,               // adult | youth | special（大類）
+      categoryAgeMax: cat?.ageMax || null,             // 班別報名年齡上限（含；青少年班 22），沒設＝youth 沿用未滿18歲
       categoryDescription: cat?.description || null,   // 班別共用課程介紹
       categoryImageUrl: cat?.imageUrl || null,         // 班別共用廣告照片
       makeupTypeIds: cat?.makeupTypeIds || [],         // 可補課去的類型（本班學員能補去哪些類型的課；單向）
@@ -3142,7 +3143,7 @@ const getTrialSessions = async (gymId, fromDate, toDate, opts = {}) => {
   candidates.forEach(c => {
     if (!isTargetOpen(c.trialTarget, regularByCourse[c.id]?.size || 0, c.type)) return; // 週課一律列出；非週課仍走開關
     const rules = resolveRules(c, cats[c.categoryId]);
-    trialCourses[c.id] = { trialPrice: getEffectiveTrialPrice(c, rules), courseName: c.name, instructor: c.instructor || '', maxWaitlist: (c.maxWaitlist ?? null), categoryName: cats[c.categoryId]?.name || '其他', categoryGroup: cats[c.categoryId]?.group || null, cohortName: c.cohortName || '' };
+    trialCourses[c.id] = { trialPrice: getEffectiveTrialPrice(c, rules), courseName: c.name, instructor: c.instructor || '', maxWaitlist: (c.maxWaitlist ?? null), categoryName: cats[c.categoryId]?.name || '其他', categoryGroup: cats[c.categoryId]?.group || null, categoryAgeMax: cats[c.categoryId]?.ageMax || null, cohortName: c.cohortName || '' };
   });
   if (Object.keys(trialCourses).length === 0) return [];
 
@@ -3171,6 +3172,7 @@ const getTrialSessions = async (gymId, fromDate, toDate, opts = {}) => {
       trialPrice: trialCourses[s.courseId].trialPrice,
       categoryName: trialCourses[s.courseId].categoryName,
       categoryGroup: trialCourses[s.courseId].categoryGroup,
+      categoryAgeMax: trialCourses[s.courseId].categoryAgeMax,
       cohortName: trialCourses[s.courseId].cohortName,
       remaining: Math.max(0, (s.maxStudents || 0) - (s.enrolledCount || 0)),
       isFull: (s.enrolledCount || 0) >= (s.maxStudents || 0),

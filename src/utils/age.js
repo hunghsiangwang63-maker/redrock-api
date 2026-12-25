@@ -36,4 +36,16 @@ const isMinor = (memberOrBirthday) => {
   return age !== null && age < 18;
 };
 
-module.exports = { ageOf, isUnder4, isChild, isMinor };
+// 青少年／小蜘蛛人類課程（group==='youth'）的報名年齡資格：班別可設 ageMax（含，例：青少年班 22）；
+// 沒設就沿用「未滿 18 歲」。無生日資料時回 false（與原本 isMinor 行為一致，由呼叫端決定是否擋）。
+const isYouthEligible = (memberOrBirthday, category) => {
+  const max = Number(category && category.ageMax);
+  if (Number.isFinite(max) && max > 0) { const age = ageOf(memberOrBirthday); return age !== null && age <= max; }
+  return isMinor(memberOrBirthday);
+};
+const youthAgeLimitText = (category) => {
+  const max = Number(category && category.ageMax);
+  return Number.isFinite(max) && max > 0 ? `${max} 歲以下` : '未滿 18 歲';
+};
+
+module.exports = { ageOf, isUnder4, isChild, isMinor, isYouthEligible, youthAgeLimitText };

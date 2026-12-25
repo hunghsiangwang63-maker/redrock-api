@@ -10,7 +10,7 @@ const courseRegistrationService = require('../services/courseRegistrationService
 const { recordTransaction } = require('../utils/revenueLedger');
 const { checkMemberOwnership } = require('../utils/memberOwnership');
 const { REQUEST_REASONS } = require('../services/adjustmentReasons');
-const { isChild, isMinor } = require('../utils/age');
+const { isChild, isMinor, isYouthEligible } = require('../utils/age');
 
 // 課程轉讓手續費——與定期票轉讓（passAdjustmentService.js TRANSFER_FEE）同為 600 元，純記錄用途，
 // 不透過任何 ledger 交易實際收取（比照定期票既有作法：轉讓費由館方另行現場收取，系統只記錄留痕）。
@@ -441,7 +441,7 @@ router.post('/enrollments/:enrollmentId/transfer-request',
       // 避免轉讓後產生一筆不符資格的名單紀錄
       if (course?.type === 'weekly' && course.categoryId) {
         const category = await courseService.getCategoryOf(db, course.categoryId);
-        if (category?.group === 'youth' && !isMinor(targetMember)) {
+        if (category?.group === 'youth' && !isYouthEligible(targetMember, category)) {
           return res.status(400).json({ error: 'YOUTH_COURSE_AGE_LIMIT', message: '此課程限未滿 18 歲學員，轉讓對象不符資格' });
         }
       }
@@ -654,7 +654,7 @@ router.post('/requests/:id/approve',
         const course = courseDoc.exists ? courseDoc.data() : null;
         if (course?.type === 'weekly' && course.categoryId) {
           const category = await courseService.getCategoryOf(db, course.categoryId);
-          if (category?.group === 'youth' && !isMinor(targetMember)) {
+          if (category?.group === 'youth' && !isYouthEligible(targetMember, category)) {
             return res.status(400).json({ error: 'YOUTH_COURSE_AGE_LIMIT', message: '此課程限未滿 18 歲學員，轉讓對象不符資格' });
           }
         }

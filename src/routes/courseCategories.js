@@ -18,7 +18,7 @@ const { validate } = require('../middleware/validate');
 
 // 班別可編輯欄位（規則欄位＝該班別所有梯次的預設，梯次可個別覆寫）
 const EDITABLE = [
-  'name', 'group', 'description', 'color', 'isActive', 'makeupGroup', 'makeupTypeIds', 'makeupSelfType',
+  'name', 'group', 'ageMax', 'description', 'color', 'isActive', 'makeupGroup', 'makeupTypeIds', 'makeupSelfType',
   'alumniGroup',
   'allowTrial', 'trialPrice',
   'leaveDeadlineHours', 'maxLeaves',

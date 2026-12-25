@@ -377,7 +377,7 @@ if (require.main === module) {
       const r = await require('./services/checkinService').sweepFallTestExtensions();
       if (r.extendedMembers > 0) console.log(`[墜測延長] 掃描 ${r.scanned}、延長 ${r.extendedMembers} 位：${r.detail.map(d => d.memberId.slice(0, 8) + '→' + d.newExpiresAt).join('、')}`);
     } catch (e) { console.error('[墜測延長] 失敗', e.message); }
-    // 線上付款每日彙整：昨天會員線上付款成功的課程費／比賽報名費，彙整成一則通知給館長與超級管理員（無則不發）
+    // 線上付款每日彙整：昨天會員線上付款成功的課程費／比賽報名費／體驗預約，彙整成一則通知給館長與超級管理員（無則不發）
     try {
       const r = await require('./services/onlinePaymentDigestService').sendOnlinePaymentDigest();
       if (r.count > 0) console.log(`[線上付款彙整] ${r.date} 共 ${r.count} 筆、NT$${r.total}`);

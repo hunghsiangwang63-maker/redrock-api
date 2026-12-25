@@ -1,7 +1,7 @@
 /**
  * 線上付款每日彙整通知（每日 09:00 排程呼叫）
  *
- * 把「昨天」會員線上付款成功的課程費、比賽報名費（含課程分期各期）彙整成一則站內通知：
+ * 把「昨天」會員線上付款成功的課程費、比賽報名費、體驗預約（含課程分期各期）彙整成一則站內通知：
  *   ‧ 各館館長：只看到自己館的明細
  *   ‧ 超級管理員：一則涵蓋兩館
  * 沒有任何線上付款就不發。同一天只發一次（記在 onlinePaymentDigests/{日期}）。
@@ -11,7 +11,7 @@ const dayjs = require('dayjs');
 const { getDb } = require('../config/firebase');
 
 const GYM_NAME = { 'gym-hsinchu': '新竹館', 'gym-shilin': '士林館' };
-const TYPE_LABEL = { course: '課程費', competition: '比賽報名費', installment: '課程分期' };
+const TYPE_LABEL = { course: '課程費', competition: '比賽報名費', installment: '課程分期', experience: '體驗預約' };
 const MAX_LINES = 8;
 
 async function collectDigest(dateStr, { includeMock = false } = {}) {

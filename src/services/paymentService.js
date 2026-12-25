@@ -189,11 +189,22 @@ const orderHandlers = {
   rental: async (db, payment) => {
     const id = payment.orderRef?.rentalId;
     if (!id) return { ok: false };
-    await db.collection('equipmentRentals').doc(id).update({
-      paymentStatus: 'confirmed', status: 'active', paymentMethod: postEffects().ledgerMethod(payment.provider),
-      paidVia: payment.provider, paidAmount: payment.amount, paidAt: new Date(),
-      paymentId: payment.id, updatedAt: new Date(),
-    });
+    const method = postEffects().ledgerMethod(payment.provider);
+    const ref = db.collection('equipmentRentals').doc(id);
+    if (payment.orderRef?.feeOnly) {
+      // 線上只付租金：押金取件時由櫃檯以現金／轉帳另收（付款方式沿用申請時所選的現金／轉帳）。
+      // 租借維持「待取件確認」狀態，櫃檯確認取件時只需收押金。
+      await ref.update({
+        feePaidOnline: true, feePaymentMethod: method, feePaidAmount: payment.amount,
+        paidVia: payment.provider, paymentId: payment.id, paidAt: new Date(), updatedAt: new Date(),
+      });
+    } else {
+      await ref.update({
+        paymentStatus: 'confirmed', status: 'active', paymentMethod: method,
+        paidVia: payment.provider, paidAmount: payment.amount, paidAt: new Date(),
+        paymentId: payment.id, updatedAt: new Date(),
+      });
+    }
     // 營收只記租金（押金是保證金、不算收入），type 'rental'——與櫃檯確認收款同一個函式；通用記帳略過
     try { await require('../routes/rentals').recordRentalRevenue(db, id, { staffId: null, staffName: '線上付款' }); }
     catch (e) { console.error('器材租借線上付款記帳失敗', e.message); }
@@ -414,8 +425,17 @@ const orderResolvers = {
     const doc = await db.collection('equipmentRentals').doc(id).get();
     if (!doc.exists) throw { code: 'RENTAL_NOT_FOUND', message: '找不到租借申請' };
     const r = doc.data();
-    if (r.paymentStatus === 'confirmed') throw { code: 'ALREADY_PAID', message: '此租借已完成付款' };
-    return { amount: (r.totalRentalFee || 0) + (r.totalDeposit || 0), gymId: r.gymId || null, memberId: r.memberId || null, memberName: r.memberName || '' };
+    if (r.paymentStatus === 'confirmed' || r.feePaidOnline) throw { code: 'ALREADY_PAID', message: '此租借已完成付款' };
+    // 押金付款方式限制（systemSettings/rentalItems.depositPaymentMethods，預設只能現金／轉帳）：
+    // 設定不含任何線上付款方式時，線上只付「租金」，押金取件時以現金或轉帳另收。
+    const rentals = require('../routes/rentals');
+    const setDoc = await db.collection('systemSettings').doc('rentalItems').get();
+    const depositOnline = rentals.depositMethodsOf(setDoc.exists ? setDoc.data() : null).some(m => rentals.ONLINE_METHODS.includes(m));
+    const fee = Number(r.totalRentalFee) || 0, dep = Number(r.totalDeposit) || 0;
+    if (!depositOnline && dep > 0) {
+      return { amount: fee, gymId: r.gymId || null, memberId: r.memberId || null, memberName: r.memberName || '', orderRefExtra: { feeOnly: true } };
+    }
+    return { amount: fee + dep, gymId: r.gymId || null, memberId: r.memberId || null, memberName: r.memberName || '' };
   },
   checkin: async (db, orderRef) => {
     const id = orderRef?.checkInId;

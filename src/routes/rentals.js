@@ -11,7 +11,8 @@ router.get('/settings', authenticateAny, async (req, res) => {
   try {
     const db = getDb();
     const doc = await db.collection('systemSettings').doc('rentalItems').get();
-    res.json(doc.exists ? doc.data() : defaultSettings());
+    const data = doc.exists ? doc.data() : defaultSettings();
+    res.json({ ...data, depositPaymentMethods: depositMethodsOf(data) });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 
@@ -81,6 +82,13 @@ router.delete('/stock-settings', authenticate, requireManager, auditLog('rental.
 router.put('/settings', authenticate, requireManagerOrStation, async (req, res) => {
   try {
     const db = getDb();
+    // 押金付款方式至少要有現金或轉帳其中之一，且只接受系統支援的方式
+    if (req.body.depositPaymentMethods !== undefined) {
+      const valid = ['cash', 'transfer', 'linepay', 'jkopay', 'taiwanpay'];
+      const m = Array.isArray(req.body.depositPaymentMethods) ? req.body.depositPaymentMethods.filter(x => valid.includes(x)) : [];
+      if (!m.includes('cash') && !m.includes('transfer')) return res.status(400).json({ error: 'INVALID_DEPOSIT_METHODS', message: '押金付款方式至少要保留現金或轉帳' });
+      req.body.depositPaymentMethods = [...new Set(m)];
+    }
     await db.collection('systemSettings').doc('rentalItems').set({
       ...req.body, updatedAt: new Date(),
     });
@@ -341,7 +349,7 @@ router.post('/:id/confirm', authenticate, checkPermission('rentals.manage'), asy
     // 跨日落差需要補。未開真列印的館別，租金本就是用「今日 type:'rental' 交易」直接算現金（見
     // dailySettlements.js 的 `if (!invAuth.printingEnabled) addPay(...)`），取件當下就已經正確算進去，
     // 若在這裡再多寫一筆「+」會變成重複計算，讓那些館別的現金憑空多出一筆。
-    if (Number(r.totalRentalFee) > 0 && !r.rentalFeeCashAdjDone && r.paymentMethod === 'cash') {
+    if (Number(r.totalRentalFee) > 0 && !r.rentalFeeCashAdjDone && !r.feePaidOnline && r.paymentMethod === 'cash') {
       try {
         const gymDoc = await db.collection('gyms').doc(r.gymId).get();
         const printingEnabled = !!(gymDoc.exists && gymDoc.data().invoicePrintingEnabled === true);
@@ -605,7 +613,7 @@ async function recordRentalRevenue(db, id, { staffId, staffName }) {
       gymId: r.gymId,
       memberId: r.memberId || null,
       memberName: r.memberName || '',
-      paymentMethod: r.paymentMethod || 'cash',
+      paymentMethod: r.feePaymentMethod || r.paymentMethod || 'cash', // 租金若已線上付款，以線上付款方式記帳（押金的付款方式另存在 paymentMethod）
       relatedType: 'equipmentRental', relatedId: id,
       notes: `器材租借：${(r.items || []).map(i => i.name).join('、')}`,
       paymentStatus: 'completed',
@@ -776,8 +784,16 @@ router.put('/:id/staff-note', authenticate, checkPermission('rentals.manage'), a
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 
+// 押金可用付款方式（管理員可在「器材費率設定」調整；預設只能現金或轉帳，不收線上付款，退押金也只退現金／轉帳）
+const DEFAULT_DEPOSIT_METHODS = ['cash', 'transfer'];
+const ONLINE_METHODS = ['linepay', 'jkopay', 'taiwanpay'];
+function depositMethodsOf(settings) {
+  const m = settings?.depositPaymentMethods;
+  return Array.isArray(m) && m.length ? m : DEFAULT_DEPOSIT_METHODS;
+}
 function defaultSettings() {
   return {
+    depositPaymentMethods: DEFAULT_DEPOSIT_METHODS,
     crashPad: { name: '抱石墊', weekendFee: 400, sevenDayFee: 800, deposit: 1000, description: 'MadRock 兩折式 120×90×12.5cm', active: true },
     helmet:   { name: '岩盔',   weekendFee: 100, sevenDayFee: 200, deposit: 500,  description: '攀岩安全帽', active: true },
     harness:  { name: '攀岩吊帶', weekendFee: 100, sevenDayFee: 200, deposit: 500, description: '攀岩吊帶', active: true },
@@ -788,3 +804,5 @@ function defaultSettings() {
 
 module.exports = router;
 module.exports.recordRentalRevenue = recordRentalRevenue;
+module.exports.depositMethodsOf = depositMethodsOf;
+module.exports.ONLINE_METHODS = ONLINE_METHODS;

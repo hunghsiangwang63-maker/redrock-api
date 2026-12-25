@@ -113,7 +113,7 @@ router.get('/', authenticate, async (req, res) => {
         tasks.push({
           id: `rental_${d.id}`, type: 'rental', targetId: d.id,
           title: `器材租借申請`,
-          desc: `${r.memberName} — ${r.items?.map(i=>`${i.name}×${i.quantity}`).join('、')} (${r.rentalType==='weekend'?'週末':'七天'})${r.crashPadOverStock ? ' ⚠ 抱石墊超過常態數量，需調度' : ''}`,
+          desc: `${r.memberName} — ${r.items?.map(i=>`${i.name}×${i.quantity}`).join('、')} (${r.rentalType==='weekend'?'週末':'七天'})${r.feePaidOnline ? `｜租金 NT$${r.totalRentalFee} 已線上付款，取件只收押金 NT$${r.totalDeposit}` : ''}${r.crashPadOverStock ? ' ⚠ 抱石墊超過常態數量，需調度' : ''}`,
           date: r.createdAt?._seconds ? new Date(r.createdAt._seconds*1000).toISOString().slice(0,10) : today,
           createdAt: r.createdAt?._seconds || 0,
           gymId: r.gymId, memberName: r.memberName,

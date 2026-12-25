@@ -645,6 +645,12 @@ router.post('/:id/cancel', authenticateAny, async (req, res) => {
       cancelledBy: isStaff ? (req.staff.name || req.staff.id) : 'member',
       updatedAt: new Date(),
     });
+    // 租金已線上付款 → 標記該筆付款「需退款」，員工端待辦會列出（可自動／手動退款）；退款時才沖回營收
+    if (r.feePaidOnline && r.paymentId) {
+      try {
+        await db.collection('payments').doc(r.paymentId).update({ needsRefund: true, businessError: 'rental_cancelled', updatedAt: new Date() });
+      } catch (e) { console.error('[租借取消] 標記線上付款需退款失敗:', r.paymentId, e.message); }
+    }
     // 作廢連動的 pending 轉帳單（避免殘留在待收款）
     try {
       const ts = await db.collection('transferRecords').where('refId', '==', req.params.id).get();

@@ -832,7 +832,8 @@ router.post('/registrations/:regId/cancel',
       // 未繳費(pending)是純「取消報名」→ 無款可退，不標記退費、不通知（避免會員以為在等退費、櫃檯卻看不到）
       const isPaidReg = reg.paymentStatus === 'confirmed' && !reg.paidByMakeup && !reg.paidFree; // 補課券抵費／免費身份者無款可退
       // 權威把關：已繳費取消（＝退費申請）必須帶退費銀行代碼＋帳號，否則櫃檯無從匯款
-      if (isPaidReg) {
+      const paidOnlineReg = isPaidReg && reg.paidOnline === true && !!reg.paymentId; // 線上付款：員工退費時原路退回，不需會員填帳號
+      if (isPaidReg && !paidOnlineReg) {
         const bankCode = String(req.body.refundBankCode || '').trim();
         const account = String(req.body.refundAccount || '').trim();
         if (!bankCode || !account) {
@@ -844,10 +845,11 @@ router.post('/registrations/:regId/cancel',
         cancelledAt: new Date(),
         cancelReason: req.body.reason || '會員申請取消',
         refundRequested: isPaidReg,
-        refundBankName: isPaidReg ? (req.body.refundBankName || null) : null,
-        refundBankCode: isPaidReg ? (req.body.refundBankCode || null) : null,
-        refundAccount: isPaidReg ? (req.body.refundAccount || null) : null,
-        refundAccountName: isPaidReg ? (req.body.refundAccountName || null) : null,
+        refundViaOnline: paidOnlineReg,
+        refundBankName: isPaidReg && !paidOnlineReg ? (req.body.refundBankName || null) : null,
+        refundBankCode: isPaidReg && !paidOnlineReg ? (req.body.refundBankCode || null) : null,
+        refundAccount: isPaidReg && !paidOnlineReg ? (req.body.refundAccount || null) : null,
+        refundAccountName: isPaidReg && !paidOnlineReg ? (req.body.refundAccountName || null) : null,
         updatedAt: new Date(),
       });
       // 補課券抵費的報名：取消 → 補課券歸還（效期內才還原成可用）
@@ -881,7 +883,7 @@ router.post('/registrations/:regId/cancel',
             gymId: comp?.gymId || 'gym-hsinchu',
             type: 'competition_refund_request',
             title: '比賽取消報名・退費待處理',
-            body: `${reg.memberName} 取消「${reg.competitionName || comp?.name || ''}」報名（已收 NT$${reg.paidAmount || reg.registrationFee || ''}），退費帳號已留存，請至待辦處理。`,
+            body: `${reg.memberName} 取消「${reg.competitionName || comp?.name || ''}」報名（已收 NT$${reg.paidAmount || reg.registrationFee || ''}），${paidOnlineReg ? '此筆為線上付款，退費處理時系統會原路退回（街口需手動），請至待辦處理。' : '退費帳號已留存，請至待辦處理。'}`,
             referenceId: req.params.regId, referenceType: 'competitionRegistration',
           });
         } catch (e) { console.error('比賽退費通知失敗', e.message); }
@@ -1413,6 +1415,14 @@ router.post('/registrations/:regId/refund',
       const regRef = db.collection(COLLECTIONS.COMPETITION_REGISTRATIONS || 'competitionRegistrations').doc(req.params.regId);
       const regDoc = await regRef.get();
       if (!regDoc.exists) return res.status(404).json({ error: 'NOT_FOUND', message: '找不到報名記錄' });
+      // 線上付款的報名：先原路退回（失敗就中止，不會留下「已退費」但錢沒退的狀態）
+      let onlineRefund = null;
+      try {
+        onlineRefund = await require('../services/paymentService').refundLinkedOnlinePayment(regDoc.data(), {
+          amount: req.body.refundAmount == null || req.body.refundAmount === '' ? undefined : Number(req.body.refundAmount),
+          manual: req.body.onlineRefundManual === true, staffId: req.staff.id, staffName: req.staff.name, reason: req.body.reason || '比賽退費',
+        });
+      } catch (e) { return res.status(400).json({ error: e.code || 'ONLINE_REFUND_FAILED', message: `線上付款退款失敗：${e.message || e.code}（請稍後重試；若持續失敗，請洽系統管理員改用手動退款）` }); }
       await regRef.update({
         paymentStatus: 'refunded',
         refundAmount: req.body.refundAmount || null,
@@ -1446,7 +1456,7 @@ router.post('/registrations/:regId/refund',
           } catch (e) { console.error('[比賽退費連動作廢-真實發票]', e.message); }
         }
       } catch (e) { console.error('[比賽退費連動作廢]', e.message); }
-      res.json({ success: true, invoiceVoided, message: `退費已處理${invoiceVoided ? '，發票已自動作廢' : ''}` });
+      res.json({ success: true, invoiceVoided, onlineRefund, message: `退費已處理${invoiceVoided ? '，發票已自動作廢' : ''}${onlineRefund ? (onlineRefund.manualRequired ? '；線上付款需請您到金流商後台手動退款 NT$' + onlineRefund.amount : '；已原路退回 NT$' + onlineRefund.amount) : ''}` });
     } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
   }
 );

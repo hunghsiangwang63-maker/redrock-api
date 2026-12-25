@@ -220,7 +220,13 @@ router.post('/enrollments/:enrollmentId/refund-request',
       // 帳戶可能與當初匯款付款的帳戶不同（會員可指定要退到哪個帳戶），故獨立收集、不沿用付款時的 bankLastFive/bankName。
       const refundBankCode = String(req.body.refundBankCode || '').trim();
       const refundAccount = String(req.body.refundAccount || '').trim();
-      if (actuallyPaid > 0 && (!refundBankCode || !refundAccount)) {
+      // 線上付款的報名：退費由員工原路退回（街口需手動），不需會員另填銀行帳戶
+      let paidOnlineCourse = false;
+      try {
+        const enSnap = await db.collection(COLLECTIONS.COURSE_ENROLLMENTS).where('courseId', '==', courseId).where('memberId', '==', memberId).get();
+        paidOnlineCourse = enSnap.docs.some(d => d.data().paidOnline === true && d.data().paymentId);
+      } catch (e) {}
+      if (actuallyPaid > 0 && !paidOnlineCourse && (!refundBankCode || !refundAccount)) {
         return res.status(400).json({ error: 'MISSING_REFUND_ACCOUNT', message: '申請退費需填寫退款銀行代碼與帳號' });
       }
 
@@ -238,9 +244,10 @@ router.post('/enrollments/:enrollmentId/refund-request',
         actuallyPaid, installmentPlanId, // 2026-08-09：分期退款上限依據，approve 時作廢分期計畫用
         suggestedRefund,
         suggestedPercentage,
-        refundBankCode: actuallyPaid > 0 ? refundBankCode : null,
+        refundViaOnline: paidOnlineCourse && actuallyPaid > 0,
+        refundBankCode: actuallyPaid > 0 ? (refundBankCode || null) : null,
         refundBankName: actuallyPaid > 0 ? (String(req.body.refundBankName || '').trim() || null) : null,
-        refundAccount: actuallyPaid > 0 ? refundAccount : null,
+        refundAccount: actuallyPaid > 0 ? (refundAccount || null) : null,
         refundAccountName: actuallyPaid > 0 ? (String(req.body.refundAccountName || '').trim() || null) : null,
         refundNote,
         depositAmount, suggestedDepositRefund, // 保證金（僅工作坊；depositAmount=0 代表無保證金或已處理過）
@@ -496,6 +503,19 @@ router.post('/requests/:id/approve',
         if (!hasActive) {
           return res.status(400).json({ error: 'NO_ACTIVE_ENROLLMENT', message: '此會員於本課程已無有效報名（可能已退費或取消），不可重複核准退費' });
         }
+        // 線上付款：先原路退回（失敗就中止，避免已取消報名但錢沒退）；金額＝退款＋保證金退還，上限為該筆線上付款金額
+        let onlineRefund = null;
+        const onlineEn = activeSnap.docs.map(d => d.data()).find(e => e.paidOnline === true && e.paymentId);
+        if (onlineEn) {
+          const depEarly = Number(request.depositAmount) > 0
+            ? Math.max(0, Math.min(req.body.finalDepositRefund !== undefined ? Number(req.body.finalDepositRefund) : (Number(request.suggestedDepositRefund) || 0), Number(request.depositAmount))) : 0;
+          try {
+            onlineRefund = await require('../services/paymentService').refundLinkedOnlinePayment(onlineEn, {
+              amount: finalRefund + depEarly, manual: req.body.onlineRefundManual === true,
+              staffId: req.staff.id, staffName: req.staff.name, reason: `課程退費核准：${request.courseName || ''}`,
+            });
+          } catch (e) { return res.status(400).json({ error: e.code || 'ONLINE_REFUND_FAILED', message: `線上付款退款失敗：${e.message || e.code}（請稍後重試；若持續失敗，請洽系統管理員改用手動退款）` }); }
+        }
         // 取消該會員此課程「未來」報名，釋放名額並遞補候補——onlyFutureSessions:true，已過去（已實際
         // 上課）的場次維持原狀不動，與退款金額只算「剩餘未上課堂數」的計算基礎一致（見上方 remainingSessions）
         const cancelled = await courseService.cancelCourseEnrollments({
@@ -590,8 +610,8 @@ router.post('/requests/:id/approve',
           approvedBy: req.staff.id, approvedByName: req.staff.name, approvedAt: new Date(), updatedAt: new Date(),
         });
         return res.json({
-          success: true, invoiceVoided,
-          message: `退費申請已核准，退款 NT$${finalRefund}${finalDepositRefund > 0 ? `＋保證金 NT$${finalDepositRefund}` : ''}（已取消 ${cancelled} 堂報名）${invoiceVoided ? '，發票已自動作廢' : ''}`,
+          success: true, invoiceVoided, onlineRefund,
+          message: `${onlineRefund ? (onlineRefund.manualRequired ? `【線上付款需請您到金流商後台手動退款 NT$${onlineRefund.amount}】` : `【已原路退回 NT$${onlineRefund.amount}${onlineRefund.remainder > 0 ? `，另有 NT$${onlineRefund.remainder} 非此筆線上付款，需另行處理` : ''}】`) : ''}退費申請已核准，退款 NT$${finalRefund}${finalDepositRefund > 0 ? `＋保證金 NT$${finalDepositRefund}` : ''}（已取消 ${cancelled} 堂報名）${invoiceVoided ? '，發票已自動作廢' : ''}`,
         });
       }
 

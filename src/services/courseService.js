@@ -3189,7 +3189,7 @@ const MEMBER_ENROLLMENT_FIELDS = [
   'courseId', 'courseName', 'gymId', 'memberId', 'memberName', 'sessionId', 'date',
   'startTime', 'endTime', 'status', 'cancelReason', 'isMakeup', 'isTrial', 'waitlistPosition',
   'leaveReason', 'maxLeavesAllowed', 'refundPending', 'enrollmentFee', 'paymentMethod',
-  'paymentStatus', 'paymentConfirmed', 'paymentDeadline', 'paymentRejectReason', 'promotedAt',
+  'paymentStatus', 'paymentConfirmed', 'paymentDeadline', 'paymentRejectReason', 'promotedAt', 'paidOnline',
 ];
 const getMemberEnrollments = async (memberId) => {
   const db = getDb();

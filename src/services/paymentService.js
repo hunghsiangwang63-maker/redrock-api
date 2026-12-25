@@ -45,7 +45,7 @@ const orderHandlers = {
     if (!regId) return { ok: false };
     await db.collection('competitionRegistrations').doc(regId).update({
       paymentStatus: 'confirmed', paymentMethod: postEffects().ledgerMethod(payment.provider),
-      paidAmount: payment.amount, paidAt: new Date(), paidVia: payment.provider, paymentId: payment.id, updatedAt: new Date(),
+      paidAmount: payment.amount, paidAt: new Date(), paidVia: payment.provider, paidOnline: true, paymentId: payment.id, updatedAt: new Date(),
     });
     // 營收（預收、認列比賽前一天）與確認信：與櫃檯確認收款共用同一份；通用記帳略過
     await postEffects().afterCompetitionPaymentConfirmed(db, regId);
@@ -58,7 +58,7 @@ const orderHandlers = {
     const before = (await ref.get()).data() || {};
     await ref.update({
       status: 'confirmed', paymentStatus: 'confirmed', paymentMethod: postEffects().ledgerMethod(payment.provider),
-      paidVia: payment.provider, paidAmount: payment.amount, paidAt: new Date(),
+      paidVia: payment.provider, paidOnline: true, paidAmount: payment.amount, paidAt: new Date(),
       paymentId: payment.id, confirmedAt: new Date(), confirmedByName: '線上付款', updatedAt: new Date(),
     });
     // 營收（認列活動日、扣保險）、發入場券、試上名單與確認信：與櫃檯確認收款共用同一份；通用記帳略過
@@ -72,7 +72,7 @@ const orderHandlers = {
     const ref = db.collection('courseEnrollments').doc(id);
     await ref.update({
       paymentStatus: 'confirmed', paymentMethod: method,
-      paidVia: payment.provider, paidAmount: payment.amount, paidAt: new Date(),
+      paidVia: payment.provider, paidOnline: true, paidAmount: payment.amount, paidAt: new Date(),
       paymentId: payment.id, updatedAt: new Date(),
     });
     const en = (await ref.get()).data() || {};
@@ -824,7 +824,7 @@ function supportsAutoRefund(provider) {
 // ── 處理「需要退款」的線上付款（付款成功但業務已無法完成，例如補租重複付款；payments.needsRefund=true）──
 // manual=true：館方已用其他方式（匯款等）退給會員，只標記完成；否則呼叫 provider 的退款 API 真的退。
 // 兩者都會：付款單標 refunded、記一筆負向營收（沖銷付款時入帳的那筆）。冪等：已退款者擋下。
-async function refundOnlinePayment(paymentId, { staffId = null, staffName = null, reason = '', manual = false } = {}) {
+async function refundOnlinePayment(paymentId, { staffId = null, staffName = null, reason = '', manual = false, amount = null, force = false, skipLedger = false } = {}) {
   const db = getDb();
   const ref = db.collection('payments').doc(paymentId);
   const doc = await ref.get();
@@ -833,7 +833,9 @@ async function refundOnlinePayment(paymentId, { staffId = null, staffName = null
   if (payment.status === 'refunded') throw { code: 'ALREADY_REFUNDED', message: '此付款已退款' };
   if (payment.status !== 'paid') throw { code: 'PAYMENT_NOT_PAID', message: `付款狀態為 ${payment.status}，無法退款` };
   // 只處理被系統標記「需退款」的付款，避免誤退業務已正常完成的付款（入場券退款另走 refundEntryTicket）
-  if (payment.needsRefund !== true) throw { code: 'NOT_FLAGGED_FOR_REFUND', message: '此付款沒有被標記為需退款，無法在這裡退款' };
+  if (!force && payment.needsRefund !== true) throw { code: 'NOT_FLAGGED_FOR_REFUND', message: '此付款沒有被標記為需退款，無法在這裡退款' };
+  const refundAmount = amount == null ? Number(payment.amount) : Number(amount);
+  if (!(refundAmount > 0) || refundAmount > Number(payment.amount)) throw { code: 'INVALID_REFUND_AMOUNT', message: `退款金額需介於 1 到 NT$${payment.amount}` };
 
   let refundTradeNo = null;
   if (!manual) {
@@ -842,25 +844,44 @@ async function refundOnlinePayment(paymentId, { staffId = null, staffName = null
     const gymSettings = await loadGymPaymentSettings(db, payment.gymId);
     const r = await adapter.refundPayment({
       platformOrderId: payment.id, providerTxnId: payment.providerTxnId,
-      refundOrderId: `refund-${payment.id}`, refundAmount: payment.amount, gymSettings,
+      refundOrderId: `refund-${payment.id}`, refundAmount, gymSettings,
     });
     refundTradeNo = r.refundTradeNo || null;
   }
   const now = new Date();
   await ref.update({
-    status: 'refunded', needsRefund: false, refundedAt: now, refundedBy: staffId, refundedByName: staffName || '',
+    status: 'refunded', needsRefund: false, refundedAmount: refundAmount, refundedAt: now, refundedBy: staffId, refundedByName: staffName || '',
     refundMethod: manual ? 'manual' : 'api', refundTradeNo, refundReason: reason || payment.businessError || '', updatedAt: now,
   });
-  if (payment.gymId) {
+  if (payment.gymId && !skipLedger && !payment.refundLedgerHandled) { // refundLedgerHandled：原業務流程（如體驗取消）已自行沖銷營收，不重複記
     await recordTransaction(db, {
-      gymId: payment.gymId, type: 'refund', totalAmount: -Number(payment.amount),
+      gymId: payment.gymId, type: 'refund', totalAmount: -refundAmount,
       paymentMethod: payment.provider, memberId: payment.memberId, memberName: payment.memberName,
       relatedId: payment.relatedId || payment.id,
       notes: `線上付款退款（${payment.provider}${manual ? '・手動' : ''}）${reason ? '：' + reason : (payment.businessError ? '：' + payment.businessError : '')}`,
       staffId, staffName: staffName || '',
     });
   }
-  return { paymentId, amount: payment.amount, provider: payment.provider, method: manual ? 'manual' : 'api', refundTradeNo };
+  return { paymentId, amount: refundAmount, provider: payment.provider, method: manual ? 'manual' : 'api', refundTradeNo };
 }
 
-module.exports = { quotePayment, supportsAutoRefund, refundOnlinePayment, findCourseFirstPeriodPlan, createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };
+// 員工處理「退費」時，若該筆報名／預約是線上付款（有 paymentId 且付款單仍為已付款）→ 同步原路退回。
+// 金額＝員工核定的退款金額，上限為該筆線上付款金額（超過的部分需另行處理，回傳 remainder）；
+// 帳務沖銷由呼叫端原本的退費記帳負責（這裡 skipLedger，避免重複沖）。
+// 供應商不支援自動退款（街口）或呼叫端指定 manual 時，只標記為已手動退款（員工須自行到金流商後台退）。
+async function refundLinkedOnlinePayment(entity, { amount, manual = false, staffId = null, staffName = null, reason = '' } = {}) {
+  const paymentId = entity && entity.paymentId;
+  if (!paymentId || entity.paidOnline !== true) return null;
+  const db = getDb();
+  const doc = await db.collection('payments').doc(paymentId).get();
+  if (!doc.exists || doc.data().status !== 'paid') return null;
+  const pay = doc.data();
+  const want = amount == null ? Number(pay.amount) : Number(amount);
+  if (!(want > 0)) return { skipped: 'ZERO_AMOUNT', paymentId };
+  const refundAmount = Math.min(want, Number(pay.amount));
+  const useManual = manual || !supportsAutoRefund(pay.provider);
+  const r = await refundOnlinePayment(paymentId, { staffId, staffName, reason, manual: useManual, amount: refundAmount, force: true, skipLedger: true });
+  return { ...r, remainder: Math.max(0, want - refundAmount), manualRequired: useManual };
+}
+
+module.exports = { quotePayment, supportsAutoRefund, refundOnlinePayment, refundLinkedOnlinePayment, findCourseFirstPeriodPlan, createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };

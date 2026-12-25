@@ -981,6 +981,7 @@ const REGISTRATION_LIST_FIELDS = [
   // 只補「功能性」欄位；員工內部備註類（correctionNote 等）與簽名圖、同意書快照刻意不加。
   'practiceGym', 'tier', 'originalFee', 'competitionType', 'isCurrentStudent', 'paidFree', 'paidByMakeup', 'makeupRightId',
   'checkedInBy', 'paidConfirmedAt', 'promotedAt', 'claimedFromGuest', 'partnerGymRejectedAt', 'partnerGymRejectedBy',
+  'paidOnline', 'paymentId', 'refundViaOnline',
   'refundedAt', 'refundedBy', 'refundReason', 'refundAmount', 'refundAlertDismissed', 'rejectedAlertDismissed',
   'refundSentDate', 'refundSentLastFive', 'result',
 ];

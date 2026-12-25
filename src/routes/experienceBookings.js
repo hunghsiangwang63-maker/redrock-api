@@ -521,7 +521,7 @@ const MY_BOOKING_FIELDS = [
   'updatedAt', 'cancelReason', 'cancelledAt', 'paidAt',
   'wasReturned', 'lastReturnType', 'lastReturnReason', 'lastReturnByName', 'lastReturnAt',
   'refundRequested', 'refundAmount', 'refundAccount', 'refundBankCode', 'refundBankName', 'refundAccountName', 'refundHandlingFee',
-  'refundStatus', 'finalRefund', 'refundSentDate', 'refundSentLastFive',
+  'refundStatus', 'finalRefund', 'refundSentDate', 'refundSentLastFive', 'paidOnline', 'refundViaOnline',
 ];
 // 員工端主列表白名單：MY_BOOKING_FIELDS（會員端已核對過的欄位聯集）＋員工專屬欄位
 // （staffNote 員工備註、memberName 顯示是誰預約的）——同一份肥欄位排除原則。
@@ -678,6 +678,10 @@ router.post('/:id/cancel', authenticate, async (req, res) => {
       status:'cancelled', cancelReason:req.body.reason||'', cancelledAt:new Date(), updatedAt:new Date(),
     });
     await reverseExperienceRevenue(db, ref, booking).catch(e => console.error('[體驗沖銷]', e.message));
+    // 員工取消已線上付款的預約 → 標記付款「需退款」，員工待辦會列出（可自動原路退或手動退）
+    if (booking.paidOnline === true && booking.paymentId && booking.status === 'confirmed') {
+      await db.collection('payments').doc(booking.paymentId).update({ needsRefund: true, businessError: 'experience_cancelled', refundLedgerHandled: true, updatedAt: new Date() }).catch(e => console.error('[體驗取消] 標記需退款失敗', e.message));
+    }
     // 退費/取消 → 該預約所有「未使用」體驗入場券作廢（含已轉出未用）；已使用不動
     const voided = await voidExperienceTickets(db, req.params.id, '體驗退費/取消');
     // 試上預約：移除該場次試上名單並釋放名額
@@ -749,14 +753,15 @@ router.post('/:id/member-cancel', authenticateAny, async (req, res) => {
     let refundAmount = 0, fee = 0;
     if (paid && (booking.totalFee || 0) > 0) {
       const { refundBankCode, refundAccount, refundAccountName, refundBankName } = req.body;
-      if (!refundBankCode || !refundAccount) {
+      const paidOnlineBk = booking.paidOnline === true && !!booking.paymentId; // 線上付款：員工退費時原路退回，不需填帳號
+      if (!paidOnlineBk && (!refundBankCode || !refundAccount)) {
         return res.status(400).json({ error:'MISSING_REFUND_ACCOUNT', message:'已繳費之預約取消需填寫退款帳號（銀行代碼＋帳號）' });
       }
       const _sd = await db.collection('systemSettings').doc('experienceCourses').get();
       fee = Number((_sd.exists ? _sd.data() : {}).refundHandlingFee ?? 100);
       refundAmount = Math.max(0, (booking.totalFee || 0) - fee);
       Object.assign(upd, {
-        refundRequested: true, refundBankCode, refundAccount,
+        refundRequested: true, refundViaOnline: paidOnlineBk, refundBankCode: refundBankCode || null, refundAccount: refundAccount || null,
         refundAccountName: refundAccountName || '', refundBankName: refundBankName || '',
         refundHandlingFee: fee, refundAmount, refundStatus: 'pending',
       });
@@ -797,12 +802,12 @@ router.post('/:id/member-cancel', authenticateAny, async (req, res) => {
     if (upd.refundRequested) {
       try {
         await notifyRoleInGym({ gymId: booking.gymId, role:'gym_manager', type:'experience_refund',
-          title:'體驗/試上取消退款', body:`${booking.memberName || booking.contactName} 取消 ${booking.bookingDate} 預約，應退 NT$${refundAmount}（已扣手續費 NT$${fee}），退款帳號 ${upd.refundBankCode}-${upd.refundAccount}`,
+          title:'體驗/試上取消退款', body:`${booking.memberName || booking.contactName} 取消 ${booking.bookingDate} 預約，應退 NT$${refundAmount}（已扣手續費 NT$${fee}），${upd.refundViaOnline ? '此筆為線上付款，按「確認退款」時會原路退回（街口需手動）' : `退款帳號 ${upd.refundBankCode}-${upd.refundAccount}`}`,
           referenceId: booking.id, referenceType:'experienceBooking' });
       } catch(e) {}
     }
     res.json({ success:true, voidedTickets: voided, refundRequested: !!upd.refundRequested, refundAmount, fee,
-      message: upd.refundRequested ? `已取消，退款 NT$${refundAmount}（已扣手續費 NT$${fee}）將由館方匯至您提供的帳號` : '預約已取消' });
+      message: upd.refundRequested ? (upd.refundViaOnline ? `已取消，退款 NT$${refundAmount}（已扣手續費 NT$${fee}）將由館方原路退回您付款的帳戶` : `已取消，退款 NT$${refundAmount}（已扣手續費 NT$${fee}）將由館方匯至您提供的帳號`) : '預約已取消' });
   } catch(err) { res.status(500).json({ error:'SERVER_ERROR', message:err.message }); }
 });
 
@@ -912,6 +917,15 @@ router.post('/:id/refund', authenticate, requireManagerOrStation, async (req, re
     if (b.refundStatus === 'done') return res.status(400).json({ error:'ALREADY_REFUNDED', message:'此筆已標記為已退款' });
     const finalRefund = req.body.finalRefund !== undefined ? Number(req.body.finalRefund) : (b.refundAmount || 0);
     if (!Number.isFinite(finalRefund) || finalRefund < 0) return res.status(400).json({ error:'INVALID_REFUND', message:'退款金額無效' });
+    // 線上付款：先原路退回（失敗就中止）
+    let onlineRefund = null;
+    if (b.refundViaOnline) {
+      try {
+        onlineRefund = await require('../services/paymentService').refundLinkedOnlinePayment(b, {
+          amount: finalRefund, manual: req.body.onlineRefundManual === true, staffId: req.staff.id, staffName: req.staff.name, reason: '體驗預約取消退款',
+        });
+      } catch (e) { return res.status(400).json({ error: e.code || 'ONLINE_REFUND_FAILED', message: `線上付款退款失敗：${e.message || e.code}（請稍後重試；若持續失敗，請洽系統管理員改用手動退款）` }); }
+    }
     await ref.update({
       refundStatus: 'done', finalRefund,
       refundSentDate: req.body.refundSentDate || null,
@@ -919,7 +933,7 @@ router.post('/:id/refund', authenticate, requireManagerOrStation, async (req, re
       refundedBy: req.staff.id, refundedByName: req.staff.name, refundedAt: new Date(),
       updatedAt: new Date(),
     });
-    res.json({ success:true, message:`已標記退款 NT$${finalRefund} 完成` });
+    res.json({ success:true, onlineRefund, message:`已標記退款 NT$${finalRefund} 完成${onlineRefund ? (onlineRefund.manualRequired ? '；線上付款需請您到金流商後台手動退款' : '；已原路退回') : ''}` });
   } catch(err) { res.status(500).json({ error:'SERVER_ERROR', message:err.message }); }
 });
 

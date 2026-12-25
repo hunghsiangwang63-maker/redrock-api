@@ -1312,8 +1312,14 @@ router.post('/:id/entry-docs/sign',
         const parentMember = await memberService.getMember(member.parentMemberId);
         parentEmail = parentMember?.email || parentMember?.phone || '';
       }
+      // 未成年本人：只有「聲明書這份還需要簽」時才要家長 Email；聲明書已完成（例如家長已用連結簽完）只剩墜測同意書時不再要求，
+      // 否則本人永遠送不出（周岑恩 2026-12-25）。聲明書已存有家長 Email（退回重簽）時沿用。
       if (member.isMinor && !member.isChildAccount && !parentEmail) {
-        return res.status(400).json({ error: 'PARENT_EMAIL_REQUIRED', message: '未成年會員需提供法定代理人 Email' });
+        const wd = await getDb().collection('waivers').doc(memberId).get();
+        const w = wd.exists ? wd.data() : null;
+        if (w && w.isComplete) parentEmail = w.parentEmail || '';
+        else if (w && w.parentEmail) parentEmail = w.parentEmail;
+        else return res.status(400).json({ error: 'PARENT_EMAIL_REQUIRED', message: '未成年會員需提供法定代理人 Email' });
       }
 
       const result = await waiverService.signEntryDocs({

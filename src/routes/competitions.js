@@ -1422,7 +1422,7 @@ router.post('/registrations/:regId/refund',
           amount: req.body.refundAmount == null || req.body.refundAmount === '' ? undefined : Number(req.body.refundAmount),
           manual: req.body.onlineRefundManual === true, staffId: req.staff.id, staffName: req.staff.name, reason: req.body.reason || '比賽退費',
         });
-      } catch (e) { return res.status(400).json({ error: e.code || 'ONLINE_REFUND_FAILED', message: `線上付款退款失敗：${e.message || e.code}（請稍後重試；若持續失敗，請洽系統管理員改用手動退款）` }); }
+      } catch (e) { return res.status(400).json({ error: e.code || 'ONLINE_REFUND_FAILED', message: `線上付款退款失敗：${e.message || e.code}（請稍後重試；若持續失敗，請勾選「手動退款」後自行到金流商後台退）` }); }
       await regRef.update({
         paymentStatus: 'refunded',
         refundAmount: req.body.refundAmount || null,

@@ -514,7 +514,7 @@ router.post('/requests/:id/approve',
               amount: finalRefund + depEarly, manual: req.body.onlineRefundManual === true,
               staffId: req.staff.id, staffName: req.staff.name, reason: `課程退費核准：${request.courseName || ''}`,
             });
-          } catch (e) { return res.status(400).json({ error: e.code || 'ONLINE_REFUND_FAILED', message: `線上付款退款失敗：${e.message || e.code}（請稍後重試；若持續失敗，請洽系統管理員改用手動退款）` }); }
+          } catch (e) { return res.status(400).json({ error: e.code || 'ONLINE_REFUND_FAILED', message: `線上付款退款失敗：${e.message || e.code}（請稍後重試；若持續失敗，請勾選「手動退款」後自行到金流商後台退）` }); }
         }
         // 取消該會員此課程「未來」報名，釋放名額並遞補候補——onlyFutureSessions:true，已過去（已實際
         // 上課）的場次維持原狀不動，與退款金額只算「剩餘未上課堂數」的計算基礎一致（見上方 remainingSessions）

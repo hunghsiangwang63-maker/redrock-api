@@ -197,7 +197,7 @@ router.get('/', authenticate, async (req, res) => {
         tasks.push({
           id: `payRefund_${d.id}`, type: 'payment_refund', targetId: d.id,
           title: '線上付款需退款',
-          desc: `${p.memberName || ''} — NT$${p.amount}（${p.provider}）· ${p.orderType === 'rental_addon' ? '補租器材重複付款' : (p.businessError || '付款後無法完成')}`,
+          desc: `${p.memberName || ''} — NT$${p.amount}（${p.provider}）· ${p.orderType === 'rental_addon' ? '補租器材重複付款' : ({ rental_cancelled: '租借已取消（租金已線上付款）', experience_cancelled: '體驗預約已取消' }[p.businessError] || p.businessError || '付款後無法完成')}`,
           date: ts ? new Date(ts * 1000).toISOString().slice(0, 10) : today, createdAt: ts,
           gymId: p.gymId || null, memberName: p.memberName,
           link: '/staff/pending',

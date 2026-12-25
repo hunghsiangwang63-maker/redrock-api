@@ -92,6 +92,9 @@ const resolveOnlineTicketMap = async (db, checkinDataList) => {
 };
 // 給定一筆 checkIn（onlineTicketMap 由上面批次查好）：命中「線上付款且金額>0」的票券才還原真實
 // 金額/分類，其餘（一般現金/現場付款/免費贈券等）維持原本 checkIn 欄位計算，行為不變。
+// 線上付款預購的入場券：2026-12-25 起「付款當天」就認列收入（不等兌換入場）；兌換入場那天不再重複計入。
+const isOnlinePaidTicket = (ticket) => !!(ticket && ticket.source === 'online-entry'
+  && ticket.paymentMethod && ticket.paymentMethod !== 'cash' && Number(ticket.amount) > 0);
 const resolveEntryRental = (data, onlineTicketMap) => {
   const ticket = data.singleEntryTicketId ? onlineTicketMap[data.singleEntryTicketId] : null;
   if (ticket && ticket.paymentMethod && ticket.paymentMethod !== 'cash' && Number(ticket.amount) > 0) {
@@ -438,6 +441,8 @@ router.get('/today', authenticate, requireStationAuth, async (req, res) => {
       // 連帶岩鞋/粉袋一律歸「出租」、不算入場（不管哪種入場）。checkIn 分開存 shoesPrice/chalkPrice，
       // 直接 租借＝岩鞋+粉袋、入場＝amountPaid−租借（entryFee 對 buy_pass 未存、故不倚賴）——線上預付
       // 票券的這幾個欄位皆為 0（錢已在線上付款當下收取），resolveEntryRental 命中時改用票券真實金額。
+      // 線上預付入場券：收入已在「付款當天」由下方 paidTicketSnap 認列，兌換入場這天不重複計入
+      if (isOnlinePaidTicket(data.singleEntryTicketId ? onlineTicketMap[data.singleEntryTicketId] : null)) return;
       const { entryAmt, rentalAmt, cat, paymentMethod: effPayMethod } = resolveEntryRental(data, onlineTicketMap);
       const amount = entryAmt + rentalAmt;
       shoeRentalIncome += rentalAmt;
@@ -450,6 +455,24 @@ router.get('/today', authenticate, requireStationAuth, async (req, res) => {
         if (entryAmt > 0) { const k = data.buyPassTypeId || '_unknown'; buyPassAmounts[k] = (buyPassAmounts[k] || 0) + entryAmt; }
         return;
       }
+      entryIncome += entryAmt;
+      entryByType[cat] = (entryByType[cat] || 0) + entryAmt;
+    });
+
+    // 線上預付入場券（付款當天認列）：單一欄位 createdAt 範圍查詢，館別／來源在記憶體過濾（免複合索引）
+    const paidTicketSnap = await db.collection('singleEntryTickets')
+      .where('createdAt', '>=', todayStart).where('createdAt', '<=', todayEnd).get();
+    paidTicketSnap.docs.forEach(d => {
+      const t = d.data();
+      if (t.gymId !== gymId || !isOnlinePaidTicket(t) || ['cancelled', 'refunded'].includes(t.status)) return;
+      const rentalAmt = (t.rentShoes ? 100 : 0) + (t.rentChalk ? 50 : 0);
+      const entryAmt = Math.max(0, Number(t.amount) - rentalAmt);
+      shoeRentalIncome += rentalAmt;
+      if (!invAuth.printingEnabled) checkinFallback.set(d.id, { amount: entryAmt + rentalAmt, paymentMethod: t.paymentMethod });
+      if (t.grantsPassTypeId) { if (entryAmt > 0) buyPassAmounts[t.grantsPassTypeId] = (buyPassAmounts[t.grantsPassTypeId] || 0) + entryAmt; return; }
+      const cat = t.usesDiscountCardId
+        ? entryCategory({ entryType: 'discount_card', baseEntryType: t.discountCardBaseEntryType })
+        : (t.grantsDiscountCard ? ENTRY_LABEL.buy_discount_card : (ENTRY_LABEL[t.baseEntryType] || t.baseEntryType || '其他入場'));
       entryIncome += entryAmt;
       entryByType[cat] = (entryByType[cat] || 0) + entryAmt;
     });

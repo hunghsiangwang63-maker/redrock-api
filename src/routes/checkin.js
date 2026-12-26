@@ -481,7 +481,7 @@ router.get('/eligibility/:memberId', authenticate, requireManagerOrStation, asyn
       memberType,
       isTeam: _isTeam,
       partnerVendor: { enabled: _pv.enabled && _pv.discount > 0, discount: _pv.discount },
-      partnerGymMember: { enabled: _pgm.enabled && _pgm.rate > 0 && _pgm.rate < 1, rate: _pgm.rate },
+      partnerGymMember: { enabled: _pgm.enabled && _pgm.rate > 0 && _pgm.rate < 1, rate: _pgm.rate, gyms: (_pgm.gyms || []).map(g => ({ id: g.id, name: g.name })) },
       hasCourseAccess,
       waiverSigned,
       hasValidPass,
@@ -1370,6 +1370,7 @@ router.post('/phone', authenticate, requireManagerOrStation, async (req, res) =>
       legacyDiscount,
       partnerVendor: appliedPartnerVendor,          // 特約廠商優惠（櫃檯已確認證件；與 QR 入場同欄位，供報表）
       partnerGymMember: appliedPartnerGymMember,    // 友館隊員優惠
+      partnerGymName: appliedPartnerGymMember ? ((await require('../services/checkin/pricing').getPartnerGymMemberConfig().catch(() => ({ gyms: [] }))).gyms.find(g => g.id === req.body.partnerGymId)?.name || null) : null,   // 櫃檯選的友館（後端以清單驗證 id）
       fallTestWarning: gate.fallTestWarning || null, // 小蜘蛛人正式學員未過墜測/未簽同意書仍放行入場（稽核留痕）
       rentShoes: !!rentShoes,
       shoesPrice: rentShoes ? shoesPrice : 0,

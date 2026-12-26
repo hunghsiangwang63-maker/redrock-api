@@ -29,8 +29,8 @@ const getPartnerVendorConfig = async () => {
   try {
     const doc = await getDb().collection('systemSettings').doc('partnerVendor').get();
     const d = doc.exists ? doc.data() : {};
-    return { enabled: d.enabled !== false, discount: Number.isFinite(d.discount) ? d.discount : PARTNER_VENDOR_DISCOUNT };
-  } catch { return { enabled: true, discount: PARTNER_VENDOR_DISCOUNT }; }
+    return { enabled: d.enabled !== false, discount: Number.isFinite(d.discount) ? d.discount : PARTNER_VENDOR_DISCOUNT, vendors: Array.isArray(d.vendors) ? d.vendors : [] };
+  } catch { return { enabled: true, discount: PARTNER_VENDOR_DISCOUNT, vendors: [] }; }
 };
 
 // 友館隊員入場優惠：成人全票（single_ticket，不含學生票）入場費 ×rate（預設 9 折），自行出示證明、櫃檯查驗（比照特約廠商）。

@@ -224,7 +224,7 @@ const orderHandlers = {
   // （跟 checkin orderType 不同——checkin 是更新既有 checkIns 文件，entry 是全新的 pay-first 流程），
   // 改直接開一張單次入場券（30 天內任一天可用，validDate 不設 → 不受「限當天」限制，見 §12 修正說明）。
   entry: async (db, payment) => {
-    const { gymId, entryType, rentShoes, rentChalk, partnerVendor, partnerGymMember, buyPassTypeId, discountCardId, baseEntryType,
+    const { gymId, entryType, rentShoes, rentChalk, partnerVendor, partnerVendorId, partnerGymMember, buyPassTypeId, discountCardId, baseEntryType,
       baseAmount, passContractPortraitSignature, passContractGuardianSignature, paymentPlan, fullPassPrice } = payment.orderRef || {};
     const memberId = payment.memberId;
     if (!memberId || !gymId || !entryType) return { ok: false };
@@ -267,6 +267,7 @@ const orderHandlers = {
       // 掃碼提示旗標（金額不受影響，錢已照當初申報+折後金額收了；核對時機延後到櫃檯掃碼確認，
       // 與現金/pending-checkin 既有的「自行申報→櫃檯核對」信任模型一致）。
       partnerVendor: !!partnerVendor, partnerGymMember: !!partnerGymMember,
+      partnerVendorName: partnerVendor ? (await require('./checkin/pricing').getPartnerVendorConfig().then(c => (c.vendors || []).find(v => v.id === partnerVendorId)?.name || null).catch(() => null)) : null,
       // 2026-08-24：線上購買的其實是「優惠折扣券」或「定期票」（僅一次付清；分期仍走櫃檯既有流程）
       // ——記在票上，redeem（checkin/flow.js confirmCheckIn）當下才實際建卡/建票，見該處註解。
       grantsDiscountCard: entryType === 'buy_discount_card',

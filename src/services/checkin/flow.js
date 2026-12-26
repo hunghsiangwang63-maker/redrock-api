@@ -20,7 +20,7 @@ const GYM_NAMES = { 'gym-hsinchu': '新竹館', 'gym-shilin': '士林館' };
 const createPendingCheckIn = async ({
   memberId, gymId, entryType, baseEntryType,
   passId, discountCardId, blackCardId, singleEntryTicketId, bonusId, buyPassTypeId,
-  paymentMethod, amount, originalAmount, isTeamDiscount, legacyDiscountCard, partnerVendor, partnerGymMember, paymentPlan,
+  paymentMethod, amount, originalAmount, isTeamDiscount, legacyDiscountCard, partnerVendor, partnerVendorId, partnerGymMember, paymentPlan,
   rentShoes, shoesPrice,
   rentChalk, chalkPrice,
   renewPassId, renewPaymentPlan,
@@ -61,7 +61,7 @@ const createPendingCheckIn = async ({
     }
   }
 
-  let ticketPartnerVendor = false, ticketPartnerGymMember = false, rentalPrepaid = false;
+  let ticketPartnerVendor = false, ticketPartnerGymMember = false, rentalPrepaid = false, ticketPartnerVendorName = null;
   if (entryType === 'single_entry_ticket' && singleEntryTicketId) {
     const ticketDoc = await db.collection(COLLECTIONS.SINGLE_ENTRY_TICKETS).doc(singleEntryTicketId).get();
     if (!ticketDoc.exists || ticketDoc.data().status !== 'active') {
@@ -86,7 +86,7 @@ const createPendingCheckIn = async ({
     // 2026-08-24：此券若在線上付款當下已套用友館隊員/特約廠商優惠——先記下來，redeem 不重算折扣
     // （錢已照付款當下算好的折後金額收了），僅在下方 finalPartnerVendor/finalPartnerGymMember
     // 覆寫供掃碼提示員工核對證件（金額不受影響）。
-    if (ticketData.partnerVendor) ticketPartnerVendor = true;
+    if (ticketData.partnerVendor) { ticketPartnerVendor = true; ticketPartnerVendorName = ticketData.partnerVendorName || null; }
     if (ticketData.partnerGymMember) ticketPartnerGymMember = true;
   }
 
@@ -120,6 +120,11 @@ const createPendingCheckIn = async ({
   // 線上付款預購票（single_entry_ticket）覆寫：computePaidEntryAmount 對此 entryType 無對應
   // entryTypes 設定、上方 if(computed) 不會觸發，故獨立在此覆寫（見上方 ticketPartnerVendor 註解）。
   if (ticketPartnerVendor) finalPartnerVendor = true;
+  // 特約廠商名稱：會員勾選時選的廠商（後端以設定清單驗證 id，不信前端傳的名稱）；線上預購券用付款當下記在票上的名稱
+  let finalPartnerVendorName = ticketPartnerVendorName;
+  if (finalPartnerVendor && !finalPartnerVendorName && partnerVendorId) {
+    try { finalPartnerVendorName = (await require('./pricing').getPartnerVendorConfig()).vendors.find(v => v.id === partnerVendorId)?.name || null; } catch { finalPartnerVendorName = null; }
+  }
   if (ticketPartnerGymMember) finalPartnerGymMember = true;
 
   // 後端權威：使用優惠折扣券 = 所選身分(baseEntryType)原價 8 折；有效隊員再疊加隊員 9 折。
@@ -210,6 +215,7 @@ const createPendingCheckIn = async ({
     legacyDiscount: finalLegacy,
     fallTestWarning: gate.fallTestWarning || null, // 小蜘蛛人正式學員未過墜測/未簽同意書仍放行時的醒目提醒
     partnerVendor: finalPartnerVendor,   // 特約廠商優惠（−20，掃碼提示出示證件）
+    partnerVendorName: finalPartnerVendor ? (finalPartnerVendorName || null) : null,
     partnerGymMember: finalPartnerGymMember,   // 友館隊員優惠（9折，掃碼提示出示證件）
     rentShoes: rentShoes || false,
     shoesPrice: finalShoesPrice,
@@ -345,6 +351,7 @@ const scanQrCode = async (qrToken, staffGymId = null, isSuperAdmin = false) => {
     isTeamDiscount: pending.isTeamDiscount,
     legacyDiscount: pending.legacyDiscount || false,
     partnerVendor: pending.partnerVendor === true,   // 特約廠商優惠 → 員工端提示出示證件
+    partnerVendorName: pending.partnerVendorName || null,
     partnerGymMember: pending.partnerGymMember === true,   // 友館隊員優惠 → 員工端提示出示證件
     fallTestWarning: pending.fallTestWarning || null,   // 小蜘蛛人正式學員未過墜測/未簽同意書 → 員工端醒目提醒
     rentShoes: pending.rentShoes,
@@ -652,6 +659,7 @@ const confirmCheckIn = async (qrToken, staffId, staffName, staffGymId = null, is
     isTeamDiscount: pending.isTeamDiscount,
     legacyDiscount: pending.legacyDiscount || false,
     partnerVendor: pending.partnerVendor || false,   // 特約廠商優惠（供報表/掃碼顯示）
+    partnerVendorName: pending.partnerVendorName || null,
     partnerGymMember: pending.partnerGymMember || false,   // 友館隊員優惠（供報表/掃碼顯示）
     fallTestWarning: pending.fallTestWarning || null,   // 小蜘蛛人正式學員未過墜測/未簽同意書仍放行入場（稽核留痕）
     rentShoes: pending.rentShoes,

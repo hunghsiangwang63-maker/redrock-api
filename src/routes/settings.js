@@ -460,7 +460,7 @@ router.get('/partner-vendor', async (req, res) => {
     const db = getDb();
     const doc = await db.collection('systemSettings').doc('partnerVendor').get();
     const d = doc.exists ? doc.data() : {};
-    res.json({ enabled: d.enabled !== false, discount: Number.isFinite(d.discount) ? d.discount : 20 });
+    res.json({ enabled: d.enabled !== false, discount: Number.isFinite(d.discount) ? d.discount : 20, vendors: Array.isArray(d.vendors) ? d.vendors : [] });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 
@@ -520,8 +520,14 @@ router.put('/partner-vendor', authenticate, async (req, res) => {
     if (!Number.isFinite(n) || n < 0 || n > 1000)
       return res.status(400).json({ error: 'INVALID_DISCOUNT', message: '特約折扣金額請填 0~1000 元' });
     const enabled = !!req.body.enabled;
-    await db.collection('systemSettings').doc('partnerVendor').set({ enabled, discount: n, updatedAt: new Date() }, { merge: true });
-    res.json({ success: true, enabled, discount: n });
+    const upd = { enabled, discount: n, updatedAt: new Date() };
+    if (req.body.vendors !== undefined) {
+      const raw = Array.isArray(req.body.vendors) ? req.body.vendors : [];
+      if (raw.length > 50) return res.status(400).json({ error: 'TOO_MANY_VENDORS', message: '特約廠商最多 50 家' });
+      upd.vendors = raw.map(v => ({ id: v.id || require('uuid').v4(), name: String(v.name || '').trim().slice(0, 40), description: String(v.description || '').trim().slice(0, 300) })).filter(v => v.name);
+    }
+    await db.collection('systemSettings').doc('partnerVendor').set(upd, { merge: true });
+    res.json({ success: true, enabled, discount: n, vendors: upd.vendors });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 

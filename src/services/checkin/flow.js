@@ -20,7 +20,7 @@ const GYM_NAMES = { 'gym-hsinchu': '新竹館', 'gym-shilin': '士林館' };
 const createPendingCheckIn = async ({
   memberId, gymId, entryType, baseEntryType,
   passId, discountCardId, blackCardId, singleEntryTicketId, bonusId, buyPassTypeId,
-  paymentMethod, amount, originalAmount, isTeamDiscount, legacyDiscountCard, partnerVendor, partnerVendorId, partnerGymMember, paymentPlan,
+  paymentMethod, amount, originalAmount, isTeamDiscount, legacyDiscountCard, partnerVendor, partnerVendorId, partnerGymMember, partnerGymId, paymentPlan,
   rentShoes, shoesPrice,
   rentChalk, chalkPrice,
   renewPassId, renewPaymentPlan,
@@ -61,7 +61,7 @@ const createPendingCheckIn = async ({
     }
   }
 
-  let ticketPartnerVendor = false, ticketPartnerGymMember = false, rentalPrepaid = false, ticketPartnerVendorName = null;
+  let ticketPartnerVendor = false, ticketPartnerGymMember = false, rentalPrepaid = false, ticketPartnerVendorName = null, ticketPartnerGymName = null;
   if (entryType === 'single_entry_ticket' && singleEntryTicketId) {
     const ticketDoc = await db.collection(COLLECTIONS.SINGLE_ENTRY_TICKETS).doc(singleEntryTicketId).get();
     if (!ticketDoc.exists || ticketDoc.data().status !== 'active') {
@@ -87,7 +87,7 @@ const createPendingCheckIn = async ({
     // （錢已照付款當下算好的折後金額收了），僅在下方 finalPartnerVendor/finalPartnerGymMember
     // 覆寫供掃碼提示員工核對證件（金額不受影響）。
     if (ticketData.partnerVendor) { ticketPartnerVendor = true; ticketPartnerVendorName = ticketData.partnerVendorName || null; }
-    if (ticketData.partnerGymMember) ticketPartnerGymMember = true;
+    if (ticketData.partnerGymMember) { ticketPartnerGymMember = true; ticketPartnerGymName = ticketData.partnerGymName || null; }
   }
 
   // 後端權威：依 entryTypes 設定重算入場金額（防止前端竄改）。
@@ -126,6 +126,11 @@ const createPendingCheckIn = async ({
     try { finalPartnerVendorName = (await require('./pricing').getPartnerVendorConfig()).vendors.find(v => v.id === partnerVendorId)?.name || null; } catch { finalPartnerVendorName = null; }
   }
   if (ticketPartnerGymMember) finalPartnerGymMember = true;
+  // 友館名稱：會員勾選時選的友館（後端以友館清單驗證 id，不信前端傳的名稱）；線上預購券用付款當下記在票上的名稱
+  let finalPartnerGymName = ticketPartnerGymName;
+  if (finalPartnerGymMember && !finalPartnerGymName && partnerGymId) {
+    try { finalPartnerGymName = (await require('./pricing').getPartnerGymMemberConfig()).gyms.find(g => g.id === partnerGymId)?.name || null; } catch { finalPartnerGymName = null; }
+  }
 
   // 後端權威：使用優惠折扣券 = 所選身分(baseEntryType)原價 8 折；有效隊員再疊加隊員 9 折。
   // 定價邏輯抽至 pricing.js computeUseDiscountCardAmount（2026-08-27），與 paymentService.js
@@ -217,6 +222,7 @@ const createPendingCheckIn = async ({
     partnerVendor: finalPartnerVendor,   // 特約廠商優惠（−20，掃碼提示出示證件）
     partnerVendorName: finalPartnerVendor ? (finalPartnerVendorName || null) : null,
     partnerGymMember: finalPartnerGymMember,   // 友館隊員優惠（9折，掃碼提示出示證件）
+    partnerGymName: finalPartnerGymMember ? (finalPartnerGymName || null) : null,
     rentShoes: rentShoes || false,
     shoesPrice: finalShoesPrice,
     rentChalk: rentChalk || false,
@@ -353,6 +359,7 @@ const scanQrCode = async (qrToken, staffGymId = null, isSuperAdmin = false) => {
     partnerVendor: pending.partnerVendor === true,   // 特約廠商優惠 → 員工端提示出示證件
     partnerVendorName: pending.partnerVendorName || null,
     partnerGymMember: pending.partnerGymMember === true,   // 友館隊員優惠 → 員工端提示出示證件
+    partnerGymName: pending.partnerGymName || null,
     fallTestWarning: pending.fallTestWarning || null,   // 小蜘蛛人正式學員未過墜測/未簽同意書 → 員工端醒目提醒
     rentShoes: pending.rentShoes,
     shoesPrice: pending.shoesPrice,
@@ -661,6 +668,7 @@ const confirmCheckIn = async (qrToken, staffId, staffName, staffGymId = null, is
     partnerVendor: pending.partnerVendor || false,   // 特約廠商優惠（供報表/掃碼顯示）
     partnerVendorName: pending.partnerVendorName || null,
     partnerGymMember: pending.partnerGymMember || false,   // 友館隊員優惠（供報表/掃碼顯示）
+    partnerGymName: pending.partnerGymName || null,
     fallTestWarning: pending.fallTestWarning || null,   // 小蜘蛛人正式學員未過墜測/未簽同意書仍放行入場（稽核留痕）
     rentShoes: pending.rentShoes,
     shoesPrice: pending.shoesPrice,

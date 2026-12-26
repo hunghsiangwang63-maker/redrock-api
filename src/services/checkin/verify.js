@@ -187,6 +187,7 @@ const verifyEntry = async (memberId, gymId) => {
     partnerVendorDiscount: pvConfig.discount,   // 特約廠商定額折扣（可設定，前端顯示）
     partnerVendors: (pvConfig.vendors || []).map(v => ({ id: v.id, name: v.name, description: v.description || '' })),   // 特約廠商清單（會員勾選時顯示資訊並確認）
     partnerGymMemberRate: pgmConfig.rate,       // 友館隊員折扣率（可設定，前端顯示；預設0.9）
+    partnerGyms: (pgmConfig.gyms || []).map(g => ({ id: g.id, name: g.name })),   // 友館清單（會員勾選友館隊員優惠時選擇所屬友館並確認）
     // 兩段式流程：先選身分(entryTypeOptions)，再選要不要用票券(instruments)
     entryTypeOptions,
     instruments: {

@@ -40,8 +40,10 @@ const getPartnerGymMemberConfig = async () => {
   try {
     const doc = await getDb().collection('systemSettings').doc('partnerGymMember').get();
     const d = doc.exists ? doc.data() : {};
-    return { enabled: d.enabled !== false, rate: (Number.isFinite(d.rate) && d.rate > 0 && d.rate < 1) ? d.rate : PARTNER_GYM_MEMBER_RATE };
-  } catch { return { enabled: true, rate: PARTNER_GYM_MEMBER_RATE }; }
+    let gyms = [];
+    try { const g = await getDb().collection('systemSettings').doc('partnerGyms').get(); gyms = g.exists && Array.isArray(g.data().gyms) ? g.data().gyms : []; } catch { gyms = []; }
+    return { enabled: d.enabled !== false, rate: (Number.isFinite(d.rate) && d.rate > 0 && d.rate < 1) ? d.rate : PARTNER_GYM_MEMBER_RATE, gyms };
+  } catch { return { enabled: true, rate: PARTNER_GYM_MEMBER_RATE, gyms: [] }; }
 };
 
 // 取得「原價」（折扣券 8 折的基準）：一般→single_ticket，學生→student_free

@@ -1448,8 +1448,8 @@ router.post('/:id/insurance-docs', authenticate, (req, res) => {
     } catch (e) { insErr(res, e); }
   });
 });
-// 產生簽好名、蓋好章的 PDF（force=1：缺項目仍產生，缺的留白；僅管理員／館長）
-router.get('/:id/insurance-docs/:docId/download', authenticate, requireManager, async (req, res) => {
+// 產生簽好名、蓋好章的 PDF（force=1：缺項目仍產生，缺的留白；管理員／館長，或值班中的場館電腦帳號；本館預約才可操作，見 insBookingGuard）
+router.get('/:id/insurance-docs/:docId/download', authenticate, requireManagerOrStation, async (req, res) => {
   try {
     if (!(await insBookingGuard(req, res))) return;
     const info = await insuranceDocService.inspect(req.params.docId);

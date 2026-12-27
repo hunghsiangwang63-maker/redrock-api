@@ -215,7 +215,7 @@ router.get('/', authenticate, async (req, res) => {
         tasks.push({
           id: `compRefund_${d.id}`, type: 'competition_refund', targetId: d.id,
           title: '比賽退費待處理',
-          desc: `${r.memberName} — ${r.competitionName || ''}（已收 NT$${r.paidAmount || r.registrationFee || ''}；退費帳號 ${r.refundBankCode || ''}-${r.refundAccount || ''}）`,
+          desc: `${r.memberName} — ${r.competitionName || ''}（已收 NT$${r.paidAmount || r.registrationFee || ''}；${r.refundViaOnline ? '線上付款，處理時原路退回' : `退費帳號 ${r.refundBankCode || ''}-${r.refundAccount || ''}`}）`,
           date: r.cancelledAt?._seconds ? new Date(r.cancelledAt._seconds*1000).toISOString().slice(0,10) : today,
           createdAt: r.cancelledAt?._seconds || 0,
           gymId: null, memberName: r.memberName,

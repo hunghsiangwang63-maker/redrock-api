@@ -1262,7 +1262,7 @@ router.post('/phone', authenticate, requireManagerOrStation, async (req, res) =>
       }
     }
     let { memberId, gymId, entryType, paymentMethod, childName, parentMemberId } = req.body;
-    const wantPartnerVendor = req.body.partnerVendor === true;          // 特約廠商 −N（僅成人單次票；後端 computePaidEntryAmount 權威判斷是否成立）
+    const wantPartnerVendor = false;   // 特約廠商優惠只開放會員在 App 自行選擇（需選廠商並確認），電話入場一律不套用（2026-12-27 決議；忽略 body.partnerVendor）
     const wantPartnerGymMember = req.body.partnerGymMember === true;    // 友館隊員 ×rate（同上；與特約廠商互斥，友館優先）
     const db = getDb();
 

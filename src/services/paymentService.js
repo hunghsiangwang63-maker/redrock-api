@@ -886,4 +886,44 @@ async function refundLinkedOnlinePayment(entity, { amount, manual = false, staff
   return { ...r, remainder: Math.max(0, want - refundAmount), manualRequired: useManual };
 }
 
-module.exports = { quotePayment, supportsAutoRefund, refundOnlinePayment, refundLinkedOnlinePayment, findCourseFirstPeriodPlan, createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };
+// ── 街口：沒收到 result_url 回呼時的主動補查 ─────────────────────────────────────────
+// 回呼可能因後端重啟、網路瞬斷、白名單／憑證問題而沒送到，付款單就會一直停在 pending（客人已付款卻沒有入場券）。
+// 做法：對仍為 pending 的街口付款單，問街口「這筆付了沒」；確定已付款才呼叫 handleCallback（與正常回呼同一條處理路徑，
+// 已付款冪等、不會重複開券或重複記帳）。查不到或未付款一律維持 pending，不改狀態（避免誤判失敗）。
+const _reconcileLast = new Map();   // paymentId → 上次補查時間（同一張單最少間隔 20 秒）
+async function reconcileJkopayPayment(paymentId, { minGapMs = 20000 } = {}) {
+  const db = getDb();
+  const snap = await db.collection('payments').doc(paymentId).get();
+  if (!snap.exists) return { checked: false };
+  const p = snap.data();
+  if (p.provider !== 'jkopay' || p.status !== 'pending') return { checked: false, status: p.status };
+  const last = _reconcileLast.get(paymentId) || 0;
+  if (Date.now() - last < minGapMs) return { checked: false, throttled: true };
+  _reconcileLast.set(paymentId, Date.now());
+  const gymSettings = await loadGymPaymentSettings(db, p.gymId);
+  const r = await adapters.jkopay.inquiryPaid(p, gymSettings);
+  if (!r.paid) return { checked: true, paid: false };
+  await handleCallback('jkopay', { query: { platform_order_id: paymentId }, body: {} });
+  return { checked: true, paid: true };
+}
+
+// 背景補查：最近 2 小時內、建立超過 1 分鐘、仍為 pending 的街口付款單（客人付完就關掉 App 的情況）
+async function sweepPendingJkopayPayments() {
+  const db = getDb();
+  const now = Date.now();
+  // 只讀最近 2 小時建立的付款單（單一欄位範圍查詢，免複合索引；舊的待付款單不重複掃）
+  const snap = await db.collection('payments').where('createdAt', '>', new Date(now - 2 * 3600 * 1000)).get();
+  const list = snap.docs.map(d => d.data()).filter(p => {
+    if (p.provider !== 'jkopay' || p.status !== 'pending') return false;
+    const t = p.createdAt?.toDate ? p.createdAt.toDate().getTime() : new Date(p.createdAt).getTime();
+    return Number.isFinite(t) && now - t > 60000 && now - t < 2 * 3600 * 1000;
+  });
+  let recovered = 0;
+  for (const p of list) {
+    try { const r = await reconcileJkopayPayment(p.id, { minGapMs: 60000 }); if (r.paid) recovered++; }
+    catch (e) { console.error('[街口補查] 失敗', p.id, e.code || e.message); }
+  }
+  return { checked: list.length, recovered };
+}
+
+module.exports = { reconcileJkopayPayment, sweepPendingJkopayPayments, quotePayment, supportsAutoRefund, refundOnlinePayment, refundLinkedOnlinePayment, findCourseFirstPeriodPlan, createPayment, getPayment, handleCallback, buildReturnUrls, getAvailableMethods, refundEntryTicket, PROVIDERS };

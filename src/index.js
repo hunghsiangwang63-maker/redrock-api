@@ -426,6 +426,12 @@ if (require.main === module) {
   };
   // 賽前 10 分鐘自動開啟計分系統「計分中」（每 5 分鐘檢查；見 competitionSyncService）
   try { require('./services/competitionSyncService').startAutoScoringTimer(); } catch (e) { console.error('[自動開計分] 啟動失敗:', e.message); }
+  // 街口付款補查：每 3 分鐘問一次「最近 2 小時內仍待付款」的街口付款單（回呼沒送到時救回；沒有待付款單時只讀極少文件）
+  setInterval(() => {
+    require('./services/paymentService').sweepPendingJkopayPayments()
+      .then(r => { if (r.recovered > 0) console.log(`[街口補查] 救回 ${r.recovered} 筆（檢查 ${r.checked}）`); })
+      .catch(e => console.error('[街口補查] 失敗', e.message));
+  }, 3 * 60 * 1000);
 
   setInterval(() => {
     const dateStr = taiwanToday();

@@ -73,10 +73,17 @@ router.post('/:id/refund', authenticate, requireManager, auditLog('payment.refun
 // ── 查詢付款狀態 ──────────────────────────────────────────────────
 router.get('/:id', authenticateAny, async (req, res) => {
   try {
-    const p = await paymentService.getPayment(req.params.id);
+    let p = await paymentService.getPayment(req.params.id);
     if (!p) return res.status(404).json({ error: 'NOT_FOUND' });
     if (req.member && p.memberId && p.memberId !== req.member.id && p.payerMemberId !== req.member.id)
       return res.status(403).json({ error: 'FORBIDDEN' });
+    // 街口付款單仍待付款：順便問街口一次（回呼可能沒送到）；最多等 4 秒，失敗或逾時就照舊回報目前狀態
+    if (p.provider === 'jkopay' && p.status === 'pending') {
+      try {
+        const r = await Promise.race([paymentService.reconcileJkopayPayment(p.id), new Promise(res2 => setTimeout(() => res2(null), 4000))]);
+        if (r && r.paid) p = (await paymentService.getPayment(req.params.id)) || p;
+      } catch (e) { /* 補查失敗不影響查詢 */ }
+    }
     res.json({ id: p.id, status: p.status, amount: p.amount, provider: p.provider, paymentUrl: p.paymentUrl,
       orderType: p.orderType, relatedId: p.relatedId || null, gymId: p.gymId || null, memberId: p.memberId || null,
       // 付款完成後要回到的頁面（僅允許站內 /member/ 路徑；例如入場頁續約附加付完款接著入場）

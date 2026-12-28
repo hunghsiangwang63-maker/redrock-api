@@ -148,6 +148,21 @@ module.exports = {
     };
   },
 
+  // 主動補查（沒收到 result_url 回呼時用）：只回報「街口端這筆是否已付款成功（status===0 且金額相符）」，
+  // 查不到、尚未付款、街口暫時回錯都回 paid:false——絕不據此把付款單標成失敗（失敗只由回呼路徑判定）。
+  async inquiryPaid(payment, gymSettings) {
+    try {
+      const { apiKey, secret } = creds(gymSettings);
+      const data = await callApi('GET', '/platform/inquiry', { apiKey, secret, queryStr: `platform_order_ids=${payment.id}` });
+      if (data.result !== '000') return { paid: false, raw: { result: data.result } };
+      const tx = (data.result_object?.transactions || []).find(t => t.platform_order_id === payment.id);
+      if (!tx) return { paid: false, raw: { reason: 'TRANSACTION_NOT_FOUND' } };
+      return { paid: tx.status === 0 && Number(tx.final_price) === Number(payment.amount), raw: { status: tx.status } };
+    } catch (e) {
+      return { paid: false, raw: { error: String(e && (e.message || e.code) || e).slice(0, 80) } };
+    }
+  },
+
   // 訂單退款：呼叫「訂單退款 Refund API」。支援全額/部分退款、可分多次退款，但單筆訂單累積退款金額
   // 不可超過訂單實際消費金額（街口端會擋，本函式不重複驗證）。⚠️ 尚未掛進 paymentService 業務流程，
   // 見檔頭說明——本專案線上金流退款目前一律走既有手動退費/加減項機制。

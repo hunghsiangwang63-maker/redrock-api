@@ -1896,3 +1896,11 @@ RedRock 紅石攀岩館管理系統，服務兩個場館：新竹館（`gym-hsin
 - 📌 **街口**：`JKOPAY_API_HOST=https://onlinepay.jkopay.com` 仍在 Railway（Render 上未確認）。**舊問題**：10/13 關掉街口線上入場是因為 iPhone 付完款停在街口 App、不會回網頁、客人沒看到 QR；方向已與使用者討論——付款成功後後端本來就會自動開「已付款線上入場券」，前端要做「付款頁切回自動偵測並出示 QR」＋保底按鈕「已付款完成，點此出示入場 QR」（打開 App 時偵測到剛付款未使用的券就自動帶出），**不做自動入場**（會略過現場驗證學生／友館證明與租借）。前端入場頁的線上付款程式 10/23 已清掉，待 LINE Pay sandbox 測通後一起接回。
 - ⏳ **待辦**：①使用者回信 LINE Pay（兩組帳號、白名單 IP `167.71.223.110`）並通知街口改白名單②取得 sandbox Channel ID／Secret 後填進各館 `paymentSettings`③sandbox 端到端測試④重接前端付款畫面與已付款 QR 保底按鈕⑤街口要接回的情境與正式網域確認⑥DigitalOcean 第一筆 US$13.28 項目名稱使用者尚未確認（主機方案確為 US$4）。
 - 🆕 **攀岩隊申請頁**（後端 `074390b`、前端 `fe1782d`，已部署）：個人資料（性別、生日、手機、Email）自動帶入並需會員勾選確認，按「繼續填寫繳費資料」前先檢查身分證、地址等必填；後端要求 `profileConfirmed` 與性別、生日。
+
+## 目前進度（2026-12-29）— 建立測試環境（staging，「影子程式」）
+> 使用者想先在影子環境測試、累積修改後再一次上線；選定：用少量手建測試資料、獨立資料庫。詳細使用方式見 `docs/staging-environment.md`。
+- ✅ **獨立 Firebase 專案 `redrock-staging-a35c`**（Firestore asia-east1、Hosting 兩站台 `redrock-staging-member`／`redrock-staging-staff`），Railway **`staging` 環境**的 `redrock-api-staging` 服務連 git `staging` 分支（推送自動部署），後端網址 `https://redrock-api-staging-staging.up.railway.app`；前端 `sh scripts/deploy-staging.sh`（build 輸出分離到 `dist-*-stg`，不影響正式用的 `dist-*`）。
+- ✅ **資料**：`scripts/seedStaging.js`（只寫專案 ID 含 staging 者）從正式環境**唯讀**複製非個資設定（場館、系統設定、票種、班別、補課類型、等級定義、商品；去除金流金鑰與通知信箱），並手建管理員／館長／教練／正職員工、兩館館別電腦、成人／學生／外籍／家長會員＋孩子、一門新竹週三週課、卡號清冊 4 筆。帳密在本機 `staging-accounts.local.txt`（git-ignored）。
+- ✅ **隔離**：`NODE_ENV=staging`（有 mock 假付款）、無 Resend 金鑰（不寄信）、`COMP_DB_MODE=legacy` 且無舊計分金鑰、發票機關閉、獨立 `JWT_SECRET`；後端 CORS 新增環境變數 `CORS_EXTRA_ORIGINS`（正式不設＝不變）；測試站前端有橘色 STAGING 提示條。
+- 🧪 **驗證**：測試後端 `/health` 回 env=staging；管理員與會員登入、會員列表、付款方式（mock）正常；前端從測試站網域呼叫測試 API 無 CORS 問題。**沒有在測試站畫面上登入點過**（登入密碼我不輸入）。
+- ⚠️ **重要**：①正式上線一律從 `main`（前後端兩個 repo 皆是），開發在 `staging` 分支；部署前先確認 `git branch --show-current`②Railway CLI 切到 staging 環境後會一直連著，用完切回 `production`③測試環境資料庫與正式環境設定會逐漸不同步，需要時重跑 seed④`staging` 分支目前比 `main` 多：CORS 環境變數、seed 腳本、（前端）staging 部署設定與提示條——合併進 `main` 時都不影響正式行為。

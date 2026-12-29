@@ -153,8 +153,9 @@ router.post('/member/login',
       // 文件 id 排序誤判成子帳號（子帳號 id 若排在前，家長將無法登入自己的帳號）。
       let memberDoc;
       const field = identifier.includes('@') ? 'email' : 'phone';
+      const idKey = field === 'phone' ? String(identifier).replace(/[\s\-().]/g, '') : identifier;   // 手機登入容許空白／連字號（註冊時也是去掉後才存）
       const snapshot = await db.collection(COLLECTIONS.MEMBERS)
-        .where(field, '==', identifier).get();
+        .where(field, '==', idKey).get();
       if (!snapshot.empty) {
         const docs = snapshot.docs;
         memberDoc = docs.find(d => d.data().isChildAccount !== true) || docs[0];
@@ -262,8 +263,9 @@ router.post('/member/resend-verification',
       const { identifier, password, newEmail } = req.body;
 
       const field = identifier.includes('@') ? 'email' : 'phone';
+      const idKey = field === 'phone' ? String(identifier).replace(/[\s\-().]/g, '') : identifier;
       const snapshot = await db.collection(COLLECTIONS.MEMBERS)
-        .where(field, '==', identifier).get();
+        .where(field, '==', idKey).get();
       let memberDoc;
       if (!snapshot.empty) {
         const docs = snapshot.docs;

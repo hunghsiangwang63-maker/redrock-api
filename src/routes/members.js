@@ -1,5 +1,7 @@
 const { taiwanToday } = require('../utils/taiwanDate');
 const express = require('express');
+// 電話輸入常帶空白、連字號、括號（如「+34 622 660 168」「0912-345-678」）；驗證前先去掉，只留數字與開頭的 +
+const normPhoneInput = (v) => (typeof v === 'string' ? v.replace(/[\s\-().]/g, '') : v);
 const router = express.Router();
 const { body, param, query, validationResult } = require('express-validator');
 const { authenticate, authenticateAny, checkPermission, requireSameGym, auditLog, requireManagerOrStation, requireManager } = require('../middleware/auth');
@@ -348,7 +350,7 @@ router.post('/my/children',
 router.post('/my/children/:id/promote',
   authenticateAny,
   [
-    body('phone').matches(/^09\d{8}$|^\+\d{7,15}$/).withMessage('請輸入台灣手機（09 開頭 10 碼）或國際格式（+ 開頭 7~15 碼）'),
+    body('phone').customSanitizer(normPhoneInput).matches(/^09\d{8}$|^\+\d{7,15}$/).withMessage('請輸入台灣手機（09 開頭 10 碼）或國際格式（+ 開頭 7~15 碼）'),
     body('email').isEmail().withMessage('Email 格式不正確'),
     body('password').isLength({ min: 8 }).withMessage('密碼至少8碼'),
   ],
@@ -1376,7 +1378,7 @@ router.post('/',
   auditLog('member.create'),
   [
     body('name').trim().notEmpty().withMessage('姓名為必填'),
-    body('phone').matches(/^09\d{8}$|^\+\d{7,15}$/).withMessage('電話格式不正確'),
+    body('phone').customSanitizer(normPhoneInput).matches(/^09\d{8}$|^\+\d{7,15}$/).withMessage('電話格式不正確'),
     body('birthday').optional({ nullable: true }).isDate().withMessage('生日格式不正確（YYYY-MM-DD）'),
     body('email').optional().isEmail().withMessage('Email 格式不正確'),
   ],
@@ -1397,7 +1399,7 @@ router.post('/',
 router.post('/self-register',
   [
     body('name').trim().notEmpty().withMessage('姓名為必填'),
-    body('phone').matches(/^09\d{8}$|^\+\d{7,15}$/).withMessage('請輸入台灣手機（09 開頭 10 碼）或國際格式（+ 開頭 7~15 碼）'),
+    body('phone').customSanitizer(normPhoneInput).matches(/^09\d{8}$|^\+\d{7,15}$/).withMessage('請輸入台灣手機（09 開頭 10 碼）或國際格式（+ 開頭 7~15 碼）'),
     body('birthday').notEmpty().withMessage('生日為必填').bail().isDate().withMessage('生日格式不正確'),
     body('email').isEmail().withMessage('Email 格式不正確'),
     body('password').isLength({ min: 8 }).withMessage('密碼至少8碼'),
@@ -1578,7 +1580,7 @@ router.get('/verify-email/:token',
 // ── POST /members/:id/promote - 子會員升級為正式會員 ──────────────
 router.post('/:id/promote', authenticate, checkPermission('members.create'),
   [
-    body('phone').matches(/^09\d{8}$|^\+\d{7,15}$/).withMessage('請輸入台灣手機（09 開頭 10 碼）或國際格式（+ 開頭 7~15 碼）'),
+    body('phone').customSanitizer(normPhoneInput).matches(/^09\d{8}$|^\+\d{7,15}$/).withMessage('請輸入台灣手機（09 開頭 10 碼）或國際格式（+ 開頭 7~15 碼）'),
     body('email').isEmail().withMessage('Email 格式不正確'),
     body('password').optional().isLength({ min: 8 }).withMessage('密碼至少8碼'),
   ],

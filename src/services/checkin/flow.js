@@ -245,6 +245,14 @@ const createPendingCheckIn = async ({
 
   await db.collection(COLLECTIONS.PENDING_CHECK_INS).doc(qrToken).set(pending);
 
+  // 同一位入場人在同一館同時只留一張有效 QR：新產生時，把他先前還沒使用的 QR 作廢（頁面重新載入、切回 App 等都會重新產生 QR，
+  // 2026-12-29 街口實測同一張入場券 3 分鐘內產生 3 張有效 QR）。失敗不影響新 QR。
+  try {
+    const old = await db.collection(COLLECTIONS.PENDING_CHECK_INS).where('memberId', '==', memberId).get();
+    const stale = old.docs.filter(d => d.id !== qrToken && d.data().status === 'pending' && d.data().gymId === gymId);
+    await Promise.all(stale.map(d => d.ref.update({ status: 'cancelled', cancelledAt: now, cancelledBy: 'system:superseded' })));
+  } catch (e) { console.error('[QR] 作廢舊 QR 失敗', e.message); }
+
   return { qrToken, expiresAt };
 };
 

@@ -886,7 +886,7 @@ async function refundOnlinePayment(paymentId, { staffId = null, staffName = null
 // 員工處理「退費」時，若該筆報名／預約是線上付款（有 paymentId 且付款單仍為已付款）→ 同步原路退回。
 // 金額＝員工核定的退款金額，上限為該筆線上付款金額（超過的部分需另行處理，回傳 remainder）；
 // 帳務沖銷由呼叫端原本的退費記帳負責（這裡 skipLedger，避免重複沖）。
-// 供應商不支援自動退款（街口）或呼叫端指定 manual 時，只標記為已手動退款（員工須自行到金流商後台退）。
+// 供應商不支援自動退款（目前僅台灣Pay）或呼叫端指定 manual 時，只標記為已手動退款（員工須自行到金流商後台退）。
 async function refundLinkedOnlinePayment(entity, { amount, manual = false, staffId = null, staffName = null, reason = '' } = {}) {
   const paymentId = entity && entity.paymentId;
   if (!paymentId || entity.paidOnline !== true) return null;

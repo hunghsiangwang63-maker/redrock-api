@@ -802,7 +802,7 @@ router.post('/:id/member-cancel', authenticateAny, async (req, res) => {
     if (upd.refundRequested) {
       try {
         await notifyRoleInGym({ gymId: booking.gymId, role:'gym_manager', type:'experience_refund',
-          title:'體驗/試上取消退款', body:`${booking.memberName || booking.contactName} 取消 ${booking.bookingDate} 預約，應退 NT$${refundAmount}（已扣手續費 NT$${fee}），${upd.refundViaOnline ? '此筆為線上付款，按「確認退款」時會原路退回（街口需手動）' : `退款帳號 ${upd.refundBankCode}-${upd.refundAccount}`}`,
+          title:'體驗/試上取消退款', body:`${booking.memberName || booking.contactName} 取消 ${booking.bookingDate} 預約，應退 NT$${refundAmount}（已扣手續費 NT$${fee}），${upd.refundViaOnline ? '此筆為線上付款，按「確認退款」時會自動原路退回' : `退款帳號 ${upd.refundBankCode}-${upd.refundAccount}`}`,
           referenceId: booking.id, referenceType:'experienceBooking' });
       } catch(e) {}
     }

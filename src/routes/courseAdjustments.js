@@ -220,7 +220,7 @@ router.post('/enrollments/:enrollmentId/refund-request',
       // 帳戶可能與當初匯款付款的帳戶不同（會員可指定要退到哪個帳戶），故獨立收集、不沿用付款時的 bankLastFive/bankName。
       const refundBankCode = String(req.body.refundBankCode || '').trim();
       const refundAccount = String(req.body.refundAccount || '').trim();
-      // 線上付款的報名：退費由員工原路退回（街口需手動），不需會員另填銀行帳戶
+      // 線上付款的報名：退費由系統自動原路退回（手動退款可勾選），不需會員另填銀行帳戶
       let paidOnlineCourse = false;
       try {
         const enSnap = await db.collection(COLLECTIONS.COURSE_ENROLLMENTS).where('courseId', '==', courseId).where('memberId', '==', memberId).get();

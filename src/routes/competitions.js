@@ -883,7 +883,7 @@ router.post('/registrations/:regId/cancel',
             gymId: comp?.gymId || 'gym-hsinchu',
             type: 'competition_refund_request',
             title: '比賽取消報名・退費待處理',
-            body: `${reg.memberName} 取消「${reg.competitionName || comp?.name || ''}」報名（已收 NT$${reg.paidAmount || reg.registrationFee || ''}），${paidOnlineReg ? '此筆為線上付款，退費處理時系統會原路退回（街口需手動），請至待辦處理。' : '退費帳號已留存，請至待辦處理。'}`,
+            body: `${reg.memberName} 取消「${reg.competitionName || comp?.name || ''}」報名（已收 NT$${reg.paidAmount || reg.registrationFee || ''}），${paidOnlineReg ? '此筆為線上付款，退費處理時系統會自動原路退回，請至待辦處理。' : '退費帳號已留存，請至待辦處理。'}`,
             referenceId: req.params.regId, referenceType: 'competitionRegistration',
           });
         } catch (e) { console.error('比賽退費通知失敗', e.message); }

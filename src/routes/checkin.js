@@ -196,12 +196,20 @@ router.get('/:checkInId/online-payment', authenticate, checkPermission('checkin.
     const ci = await db.collection(COLLECTIONS.CHECK_INS).doc(req.params.checkInId).get();
     if (!ci.exists) return res.status(404).json({ error: 'NOT_FOUND', message: '入場紀錄不存在' });
     const c = ci.data();
-    if (c.entryType !== 'single_entry_ticket' || !c.singleEntryTicketId) return res.json({ online: false });
-    const tk = await db.collection(COLLECTIONS.SINGLE_ENTRY_TICKETS).doc(c.singleEntryTicketId).get();
-    if (!tk.exists || !tk.data().paymentId || tk.data().source !== 'online-entry') return res.json({ online: false });
-    const p = await db.collection('payments').doc(tk.data().paymentId).get();
-    if (!p.exists || p.data().status !== 'paid') return res.json({ online: false });
-    res.json({ online: true, provider: p.data().provider, amount: p.data().amount, paymentId: p.id });
+    const items = [];
+    if (c.entryType === 'single_entry_ticket' && c.singleEntryTicketId) {
+      const tk = await db.collection(COLLECTIONS.SINGLE_ENTRY_TICKETS).doc(c.singleEntryTicketId).get();
+      if (tk.exists && tk.data().paymentId && tk.data().source === 'online-entry') {
+        const p = await db.collection('payments').doc(tk.data().paymentId).get();
+        if (p.exists && p.data().status === 'paid') items.push({ kind: 'ticket', provider: p.data().provider, amount: p.data().amount, paymentId: p.id });
+      }
+    }
+    // 線上付款的補租（會一併處理，見 cancelCheckIn）
+    const rp = await db.collection('payments').where('relatedId', '==', req.params.checkInId).get();
+    rp.docs.filter(d => d.data().orderType === 'rental_addon' && d.data().status === 'paid')
+      .forEach(d => items.push({ kind: 'rental', provider: d.data().provider, amount: d.data().amount, paymentId: d.id }));
+    if (!items.length) return res.json({ online: false });
+    res.json({ online: true, provider: items[0].provider, amount: items.reduce((s, x) => s + Number(x.amount || 0), 0), items });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });
 

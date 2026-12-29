@@ -408,7 +408,9 @@ const orderResolvers = {
     const { getRentalPrice } = require('./checkin/pricing');
     const amount = (newShoes ? await getRentalPrice('shoes') : 0) + (newChalk ? await getRentalPrice('chalk') : 0);
     return { amount, gymId: c.gymId, memberId: c.memberId, memberName: c.memberName || '',
-      orderRefExtra: { addShoes: newShoes, addChalk: newChalk } };
+      orderRefExtra: { addShoes: newShoes, addChalk: newChalk },
+      // 供 createPayment 檢查：補租會把這筆入場的付款方式改成補租的付款方式（入場「一筆一種付款方式」是發票／結帳／更正付款方式共用的設計）
+      checkInPaidAmount: Number(c.amountPaid) || 0, checkInPaymentMethod: c.paymentMethod || null };
   },
   installment: async (db, orderRef) => {
     const { planId, seq } = orderRef || {};
@@ -665,6 +667,12 @@ async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymI
     if (ctx.memberId != null) finalMemberId = ctx.memberId;
     if (ctx.memberName) finalMemberName = ctx.memberName;
     if (ctx.orderRefExtra) storedOrderRef = { ...orderRef, ...ctx.orderRefExtra };
+    // 補租線上付款：若這筆入場已用「別種付款方式」收過入場費（例如現金入場），線上補租會讓整筆入場的付款方式被改成線上，
+    // 入場費的現金就被錯標、之後取消／開發票／結帳都對不上（2026-12-29 查證）→ 擋下，請會員到櫃檯補租（櫃檯可在同一筆入場一併處理）。
+    if (orderType === 'rental_addon' && provider !== 'mock' && ctx.checkInPaidAmount > 0
+        && ctx.checkInPaymentMethod && ctx.checkInPaymentMethod !== require('./postPaymentEffects').ledgerMethod(provider)) {
+      throw { code: 'RENTAL_ADDON_METHOD_CONFLICT', message: '這筆入場已用其他付款方式付款，補租器材請至櫃檯一併辦理（線上補租僅限入場費為 0 元，或入場本身就是同一種線上付款）' };
+    }
   }
   if (!(Number(finalAmount) > 0)) throw { code: 'INVALID_AMOUNT', message: '金額不正確' };
 

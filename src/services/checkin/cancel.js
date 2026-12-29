@@ -231,9 +231,33 @@ const cancelCheckIn = async (checkInId, staffId, force = false, staffName = null
     } catch (e) { refundError = e.message || e.code || '退款失敗'; console.error('[取消入場退款]', checkInId, e.code || e.message); }
   }
 
+  // 這筆入場若有「線上付款的補租」（payments.orderType==='rental_addon'、relatedId＝入場紀錄、已付款）：補租款已併入 checkIn.amountPaid，
+  // 上面的取消沖銷已記一筆 −amountPaid 的退款營收（付款方式＝補租的線上付款方式），所以這裡的退款一律 skipLedger，避免重複沖銷。
+  //  ‧ 員工選「退款（自動／手動）」→ 一併退回補租款（失敗只回報 rentalRefundError，不回滾取消）
+  //  ‧ 沒選退款 → 把補租付款單標為「需退款」（待辦「線上付款需退款」可追蹤，refundLedgerHandled 避免日後處理時重複記帳），不會被遺忘
+  let rentalRefunds = [], rentalRefundError = null, rentalFlagged = 0;
+  try {
+    const paySnap = await db.collection('payments').where('relatedId', '==', checkInId).get();
+    const rentalPays = paySnap.docs.filter(d => d.data().orderType === 'rental_addon' && d.data().status === 'paid');
+    for (const d of rentalPays) {
+      const pay = d.data();
+      if (opts.refundMode === 'auto' || opts.refundMode === 'manual') {
+        try {
+          const r = await require('../paymentService').refundOnlinePayment(d.id, {
+            staffId, staffName, reason: '取消入場並退款（補租）', manual: opts.refundMode === 'manual', force: true, skipLedger: true,
+          });
+          rentalRefunds.push(r);
+        } catch (e) { rentalRefundError = e.message || e.code || '補租款退款失敗'; console.error('[取消入場退補租款]', checkInId, e.code || e.message); }
+      } else {
+        await d.ref.update({ needsRefund: true, businessError: 'checkin_cancelled', refundLedgerHandled: true, updatedAt: now });
+        rentalFlagged++;
+      }
+    }
+  } catch (e) { console.error('[取消入場處理補租付款]', checkInId, e.message); }
+
   return {
     message: `入場已取消，${refund ? '線上付款已' + (refund.method === 'manual' ? '標記為手動退款' : '退款') + '、票券已作廢' : '票券已退回'}${invoiceVoided ? '，發票已自動作廢' : ''}`,
-    checkInId, invoiceVoided, refund, refundError,
+    checkInId, invoiceVoided, refund, refundError, rentalRefunds, rentalRefundError, rentalFlagged,
   };
 };
 

@@ -73,3 +73,4 @@ local-print-agent/daemon/
 
 # 本機機密（測試帳號等）
 CLAUDE.local.md
+staging-accounts.local.txt

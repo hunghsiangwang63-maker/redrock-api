@@ -785,7 +785,7 @@ async function handleCallback(provider, req) {
 // （見 checkin/cancel.js、passes.js /single-entry/:id/reject 兩處既有 refund：那兩處都只是內部
 // 帳上沖銷，從未真的呼叫金流退款 API）。目前僅 jkopay adapter 有 refundPayment 實作，其餘 provider
 // 會擋 REFUND_NOT_SUPPORTED（非硬編死 provider 名單，未來 linepay/taiwanpay 補上 refundPayment 即自動可用）。
-async function refundEntryTicket(ticketId, { staffId = null, staffName = null, reason = '' } = {}) {
+async function refundEntryTicket(ticketId, { staffId = null, staffName = null, reason = '', manual = false } = {}) {
   const db = getDb();
   const ticketRef = db.collection(COLLECTIONS.SINGLE_ENTRY_TICKETS).doc(ticketId);
   const ticketDoc = await ticketRef.get();
@@ -800,17 +800,19 @@ async function refundEntryTicket(ticketId, { staffId = null, staffName = null, r
   if (payment.status !== 'paid') throw { code: 'PAYMENT_NOT_PAID', message: `原始付款狀態為 ${payment.status}，無法退款` };
 
   const adapter = adapters[payment.provider];
-  if (!adapter || typeof adapter.refundPayment !== 'function') {
-    throw { code: 'REFUND_NOT_SUPPORTED', message: `${PROVIDER_META[payment.provider]?.label || payment.provider} 尚未支援自動線上退款` };
+  let refundResult = { refundTradeNo: null };
+  if (!manual) {
+    if (!adapter || typeof adapter.refundPayment !== 'function') {
+      throw { code: 'REFUND_NOT_SUPPORTED', message: `${PROVIDER_META[payment.provider]?.label || payment.provider} 尚未支援自動線上退款` };
+    }
+    const gymSettings = await loadGymPaymentSettings(db, payment.gymId);
+    refundResult = await adapter.refundPayment({
+      platformOrderId: payment.id, // 對齊 createPayment：建立付款當下 platform_order_id 送的就是我方 payments/{id}
+      refundOrderId: `refund-${ticketId}`,
+      refundAmount: payment.amount,
+      gymSettings,
+    });
   }
-
-  const gymSettings = await loadGymPaymentSettings(db, payment.gymId);
-  const refundResult = await adapter.refundPayment({
-    platformOrderId: payment.id, // 對齊 createPayment：建立付款當下 platform_order_id 送的就是我方 payments/{id}
-    refundOrderId: `refund-${ticketId}`,
-    refundAmount: payment.amount,
-    gymSettings,
-  });
 
   const now = new Date();
   await ticketRef.update({
@@ -820,16 +822,16 @@ async function refundEntryTicket(ticketId, { staffId = null, staffName = null, r
     refundedAt: now, refundProviderTxnId: refundResult.refundTradeNo || null,
     updatedAt: now,
   });
-  await db.collection('payments').doc(ticket.paymentId).update({ status: 'refunded', updatedAt: now });
+  await db.collection('payments').doc(ticket.paymentId).update({ status: 'refunded', refundedAmount: Number(payment.amount), refundedAt: now, refundedBy: staffId, refundedByName: staffName || '', refundMethod: manual ? 'manual' : 'api', refundTradeNo: refundResult.refundTradeNo || null, needsRefund: false, updatedAt: now });
 
   await recordTransaction(db, {
     gymId: ticket.gymId, type: 'refund', totalAmount: -Number(payment.amount),
     paymentMethod: payment.provider, memberId: ticket.memberId, memberName: ticket.memberName,
-    relatedId: ticketId, notes: `線上付款入場券退款（${payment.provider}）${reason ? '：' + reason : ''}`,
+    relatedId: ticketId, notes: `線上付款入場券退款（${payment.provider}${manual ? '・手動' : ''}）${reason ? '：' + reason : ''}`,
     staffId, staffName: staffName || '',
   });
 
-  return { ticketId, provider: payment.provider, amount: payment.amount, refundTradeNo: refundResult.refundTradeNo || null };
+  return { ticketId, provider: payment.provider, amount: payment.amount, method: manual ? 'manual' : 'api', refundTradeNo: refundResult.refundTradeNo || null };
 }
 
 // 哪些付款方式有「自動線上退款」（adapter 有實作 refundPayment）——列表／畫面用，不寫死 provider 名單

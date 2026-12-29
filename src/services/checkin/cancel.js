@@ -47,7 +47,7 @@ const notifyCancelCheckin = ({ gymId, memberName, staffName, force, staffId }) =
 };
 
 // ── 取消入場（10分鐘內）────────────────────────────────────────
-const cancelCheckIn = async (checkInId, staffId, force = false, staffName = null) => {
+const cancelCheckIn = async (checkInId, staffId, force = false, staffName = null, opts = {}) => {
   const db = getDb();
 
   // 防護：Firestore 文件 id 限制（保留字 __x__、空值、含 "/"、"."、".." 會丟底層錯誤）
@@ -218,7 +218,23 @@ const cancelCheckIn = async (checkInId, staffId, force = false, staffName = null
     } catch (e) { console.error('[入場取消連動作廢-真實發票]', e.message); }
   }
 
-  return { message: `入場已取消，票券已退回${invoiceVoided ? '，發票已自動作廢' : ''}`, checkInId, invoiceVoided };
+  // 線上付款（街口／LINE Pay 先付款再入場）開出的入場券：員工可選擇取消入場時「同時退款」
+  // （opts.refundMode：'auto'＝呼叫金流商退款 API；'manual'＝已到金流商後台手動退款，只標記）。
+  // 取消與券的還原已先完成（上面）；退款失敗不回滾取消，回傳 refundError 讓員工改用手動退款或稍後重試——
+  // 券此時是 active（客人仍可再用），不會有「退了款券還在」以外的狀態。退款成功則券與 QR 一併作廢。
+  let refund = null, refundError = null;
+  if ((opts.refundMode === 'auto' || opts.refundMode === 'manual') && checkIn.entryType === 'single_entry_ticket' && checkIn.singleEntryTicketId) {
+    try {
+      refund = await require('../paymentService').refundEntryTicket(checkIn.singleEntryTicketId, {
+        staffId, staffName, reason: '取消入場並退款', manual: opts.refundMode === 'manual',
+      });
+    } catch (e) { refundError = e.message || e.code || '退款失敗'; console.error('[取消入場退款]', checkInId, e.code || e.message); }
+  }
+
+  return {
+    message: `入場已取消，${refund ? '線上付款已' + (refund.method === 'manual' ? '標記為手動退款' : '退款') + '、票券已作廢' : '票券已退回'}${invoiceVoided ? '，發票已自動作廢' : ''}`,
+    checkInId, invoiceVoided, refund, refundError,
+  };
 };
 
 // ── 今日統計 ────────────────────────────────────────────────────

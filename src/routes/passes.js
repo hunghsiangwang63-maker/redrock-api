@@ -851,9 +851,9 @@ router.post('/single-entry/:id/refund',
     try {
       const paymentService = require('../services/paymentService');
       const result = await paymentService.refundEntryTicket(req.params.id, {
-        staffId: req.staff.id, staffName: req.staff.name, reason: req.body.reason || '',
+        staffId: req.staff.id, staffName: req.staff.name, reason: req.body.reason || '', manual: req.body.manual === true,
       });
-      res.json({ message: '已退款，票券已作廢', ...result });
+      res.json({ message: result.method === 'manual' ? '已標記為手動退款，票券已作廢' : '已退款，票券已作廢', ...result });
     } catch (err) {
       if (err.code === 'TICKET_NOT_FOUND' || err.code === 'PAYMENT_NOT_FOUND') return res.status(404).json(err);
       const known = ['TICKET_NOT_ACTIVE', 'NOT_ONLINE_PAYMENT', 'PAYMENT_NOT_PAID', 'REFUND_NOT_SUPPORTED'];

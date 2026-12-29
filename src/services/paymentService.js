@@ -583,11 +583,23 @@ async function getEnabledPaymentToggles(db) {
   } catch (e) { return { ...PAYMENT_TOGGLE_DEFAULTS }; }
 }
 
-async function getAvailableMethods(gymId) {
+// 正式環境小範圍實測：systemSettings/paymentMethods.testMemberIds（會員 id 陣列）內的會員，街口線上付款對「他自己」視為開放
+// （付款方式開關與入場流程開關皆放行），其他會員完全不受影響。只對 jkopay 生效；清單為空／不存在＝無人例外。
+async function isJkopayTestMember(db, memberId) {
+  if (!memberId) return false;
+  try {
+    const pm = await db.collection('systemSettings').doc('paymentMethods').get();
+    const ids = pm.exists && Array.isArray(pm.data().testMemberIds) ? pm.data().testMemberIds : [];
+    return ids.includes(memberId);
+  } catch (e) { return false; }
+}
+
+async function getAvailableMethods(gymId, memberId = null) {
   const db = getDb();
   const settings = await loadGymPaymentSettings(db, gymId);
   const enabled = (process.env.PAYMENT_PROVIDERS || '').split(',').map(s => s.trim()).filter(Boolean);
   const toggles = await getEnabledPaymentToggles(db); // 系統設定開關（未開放者不列）
+  if (await isJkopayTestMember(db, memberId)) toggles.jkopay = true;
   const methods = [];
   for (const key of enabled) {
     const meta = PROVIDER_META[key];
@@ -626,6 +638,7 @@ async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymI
   // 權威驗證：付款方式須於系統設定開放（顯示層 gate 之外的後端把關；mock 僅測試用不受控）
   if (provider !== 'mock') {
     const toggles = await getEnabledPaymentToggles(db);
+    if (provider === 'jkopay' && await isJkopayTestMember(db, memberId)) toggles.jkopay = true;
     if (toggles[provider] === false) throw { code: 'METHOD_DISABLED', message: '此付款方式尚未開放' };
   }
   if (!orderType) throw { code: 'MISSING_ORDER_TYPE', message: '缺少 orderType' };
@@ -637,6 +650,7 @@ async function createPayment({ provider = 'mock', orderType, orderRef = {}, gymI
       const pm = await db.collection('systemSettings').doc('paymentMethods').get();
       entryOn = pm.exists && pm.data().onlineFlows?.entry === true;
     } catch (e) { entryOn = false; }
+    if (!entryOn && provider === 'jkopay' && await isJkopayTestMember(db, memberId)) entryOn = true;
     if (!entryOn) throw { code: 'ONLINE_FLOW_DISABLED', message: orderType === 'entry' ? '入場線上付款目前未開放，請至櫃檯付款' : '補租器材線上付款目前未開放，請至櫃檯付款' };
   }
   // 已註冊的 orderType 一律後端權威解析金額/場館/會員（前端不送）；未註冊者（mock）沿用傳入值

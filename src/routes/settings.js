@@ -412,6 +412,18 @@ router.get('/payment-methods', async (req, res) => {
     const data = doc.exists ? doc.data() : {};
     const enabled = { ...PAYMENT_DEFAULTS, ...(data.enabled || {}) };
     const onlineFlows = { ...ONLINE_FLOW_DEFAULTS, ...(data.onlineFlows || {}) };
+    // 正式環境實測名單（testMemberIds）：帶會員登入憑證且在名單內者，街口與各線上流程入口對「他自己」顯示開放，其他人看到的不變
+    try {
+      const ids = Array.isArray(data.testMemberIds) ? data.testMemberIds : [];
+      const auth = req.headers.authorization || '';
+      if (ids.length && auth.startsWith('Bearer ')) {
+        const dec = require('jsonwebtoken').verify(auth.slice(7), process.env.JWT_SECRET);
+        if (dec.type === 'member' && ids.includes(dec.memberId)) {
+          enabled.jkopay = true;
+          for (const k of Object.keys(onlineFlows)) onlineFlows[k] = true;
+        }
+      }
+    } catch (e) { /* 憑證無效就當一般人 */ }
     res.json({ enabled, onlineFlows });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
 });

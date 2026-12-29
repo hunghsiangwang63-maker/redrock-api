@@ -811,14 +811,14 @@ const enrollCourse = async ({ memberId, sessionId, gymId, staffId, byStaff, paym
   // 工作坊分階段報名＋隊員分級定價（僅 workshop、且設了 team/general 開放日或隊員價時生效；店員代報 byStaff 不受 gate 限）
   // 訪客沒有會員記錄，一律視為非隊員/非員工（不套用相關優惠，也不受 teamOpenDate 專屬期限制）
   let _isTeam = isGuestBooking ? false : require('../services/teamMemberService').isActiveTeamMember(member);
-  // 運動按摩（2026-12-29）：已「確認收款」報名該場次所屬年度（如 2027）攀岩隊的會員，即使隊員期間尚未開始（2027/1/1 才生效），
-  // 也視同隊員——可在隊員專屬期報名、用隊員價（條件：teamApplications 該年度 status:'active'；待確認收款的不算）。
+  // 運動按摩（2026-12-29）：已報名（送出申請，含待確認收款）該場次所屬年度（如 2027）攀岩隊的會員，即使隊員期間尚未開始（2027/1/1 才生效），
+  // 也視同隊員——可在隊員專屬期報名、用隊員價（條件：teamApplications 該年度 status 為 active 或 pending；2026-12-29 使用者要求放寬為「已送出申請」就算）。
   if (!_isTeam && !isGuestBooking && member?.id && /運動按摩/.test(String(session.courseName || course.name || ''))) {
     const _yr = String(session.date || course.startDate || '').slice(0, 4);
     if (/^\d{4}$/.test(_yr)) {
       try {
         const ta = await db.collection('teamApplications').where('memberId', '==', member.id).where('year', '==', Number(_yr)).get();
-        if (ta.docs.some(d => d.data().status === 'active')) _isTeam = true;
+        if (ta.docs.some(d => ['active', 'pending'].includes(d.data().status))) _isTeam = true;   // 已送出申請（含待確認收款）就算；被退回／取消的不算
       } catch (e) { /* 查不到就維持原判斷 */ }
     }
   }

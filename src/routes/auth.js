@@ -12,6 +12,7 @@ const dayjs = require('dayjs');
 const { v4: uuidv4 } = require('uuid');
 
 const { validate } = require('../middleware/validate');
+const { ageOf, isUnder4 } = require('../utils/age');
 
 const signToken = (payload, expiresIn) =>
   jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: expiresIn || process.env.JWT_EXPIRES_IN || '7d' });
@@ -733,15 +734,68 @@ router.put('/member/profile',
       if (!req.member) return res.status(403).json({ error: 'FORBIDDEN', message: '僅會員可使用' });
       const db = getDb();
       const { name, email, birthday, gender, emergencyContact, nickname } = req.body;
-      const updates = { name, updatedAt: new Date() };
-      if (email !== undefined) updates.email = email || null;
-      if (birthday !== undefined) updates.birthday = birthday || null;
+      const curSnap = await db.collection(COLLECTIONS.MEMBERS).doc(req.member.id).get();
+      const cur = curSnap.data() || {};
+      const now = new Date();
+      const newName = String(name).trim();
+      const updates = { name: newName, updatedAt: now };
+      const changes = []; // 要留紀錄的異動：姓名、生日、Email（2027-01-01）
+      if (newName !== (cur.name || '')) changes.push({ field: 'name', before: cur.name || null, after: newName });
+
+      if (birthday !== undefined) {
+        const nb = birthday ? String(birthday).trim() : null;
+        if (nb) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(nb) || !dayjs(nb).isValid()) return res.status(400).json({ error: 'INVALID_BIRTHDAY', message: '生日格式不正確' });
+          if (dayjs(nb).isAfter(dayjs(), 'day')) return res.status(400).json({ error: 'INVALID_BIRTHDAY', message: '生日不可晚於今天' });
+          if (isUnder4(nb)) return res.status(400).json({ error: 'AGE_UNDER_5', message: '未滿 4 歲無法成為會員' });
+        }
+        if (nb !== (cur.birthday || null)) {
+          changes.push({ field: 'birthday', before: cur.birthday || null, after: nb });
+          updates.birthday = nb;
+          const a = ageOf(nb);
+          updates.isMinor = a !== null && a < 18; // 生日影響未成年判斷（持久化欄位），一併重算
+        }
+      }
+
+      let emailChanged = false, newEmail = null;
+      if (email !== undefined) {
+        newEmail = email ? String(email).trim().toLowerCase() : null;
+        const curEmail = cur.email ? String(cur.email).trim().toLowerCase() : null;
+        if (newEmail !== curEmail) {
+          emailChanged = true;
+          changes.push({ field: 'email', before: cur.email || null, after: newEmail });
+          updates.email = newEmail;
+          // Email 改了就要重新驗證：清舊 token、狀態改未驗證（自助註冊者未驗證前會被擋入場，見 getBlockReasons）
+          updates.emailVerified = false; updates.emailVerifyToken = null; updates.emailVerifyExpiry = null;
+        }
+      }
       if (gender !== undefined) updates.gender = gender || null;
       if (emergencyContact !== undefined) updates.emergencyContact = emergencyContact || null;
       if (nickname !== undefined) updates.nickname = nickname ? String(nickname).trim().slice(0, 10) : null;
+
       await db.collection(COLLECTIONS.MEMBERS).doc(req.member.id).update(updates);
+      if (changes.length) {
+        const batch = db.batch();
+        changes.forEach(c => batch.set(db.collection('memberProfileChangeLogs').doc(), {
+          memberId: req.member.id, memberName: cur.name || '', field: c.field, before: c.before, after: c.after,
+          by: 'member', at: now, ip: req.ip || null,
+        }));
+        await batch.commit().catch(e => console.error('[個資異動紀錄] 寫入失敗', e.message));
+      }
+      let emailSent = false;
+      if (emailChanged) {
+        if (newEmail) {
+          try { const r = await require('../services/emailService').sendEmailVerification(req.member.id, newEmail, newName); emailSent = !!r?.success; }
+          catch (e) { console.error('[個人資料] 驗證信寄送失敗', e.message); }
+        }
+        await memberService.refreshBlockStatus(req.member.id).catch(() => {});
+      } else if (updates.birthday !== undefined) {
+        await memberService.refreshBlockStatus(req.member.id).catch(() => {});
+      }
       const snap = await db.collection(COLLECTIONS.MEMBERS).doc(req.member.id).get();
-      res.json({ success: true, member: { id: snap.id, ...snap.data() } });
+      // 回傳給本人也不帶密碼雜湊與各種 token／鎖定欄位（原本整份文件直接回傳，含 passwordHash）
+      const { passwordHash, emailVerifyToken, emailVerifyExpiry, resetPasswordToken, resetPasswordExpiry, loginFailCount, loginLockedUntil, ...safeMember } = snap.data();
+      res.json({ success: true, emailChanged, verificationSent: emailSent, member: { id: snap.id, ...safeMember } });
     } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }
   }
 );

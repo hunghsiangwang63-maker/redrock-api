@@ -1476,7 +1476,11 @@ router.put('/:id',
   async (req, res) => {
     try {
       const db = getDb();
-      const allowedFields = ['name', 'email', 'emergencyContact', 'notes', 'gender'];
+      // 2027-01-01：員工端「編輯資料」只開放備註。姓名／Email／緊急聯絡人／性別一律不由此端點修改
+      // （姓名錯誤由管理員於後台直接處理；Email 僅限 contact-fix 端點的限縮情境），避免畫面沒有入口卻能打 API 亂改。
+      const allowedFields = ['notes'];
+      const blocked = ['name', 'email', 'emergencyContact', 'gender'].filter(f => req.body[f] !== undefined);
+      if (blocked.length) return res.status(400).json({ error: 'FIELD_NOT_EDITABLE', message: `此端點只能修改備註，不可修改：${blocked.join('、')}` });
       const updates = {};
       allowedFields.forEach(f => { if (req.body[f] !== undefined) updates[f] = req.body[f]; });
       updates.updatedAt = new Date();

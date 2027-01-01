@@ -1452,6 +1452,22 @@ router.post('/self-register',
   }
 );
 
+// ── 櫃檯修正「尚未完成註冊」會員的聯絡資料（Email／家長 Email／電話；規則與限制見 memberContactFixService）──
+// 僅限管理員、館長、值班中的櫃檯（requireManagerOrStation）；每次修改寫 memberContactFixLogs＋稽核
+router.get('/:id/contact-fix-eligibility', authenticate, requireManagerOrStation, async (req, res) => {
+  try {
+    const { out } = await require('../services/memberContactFixService').getEligibility(req.params.id);
+    res.json(out);
+  } catch (e) { res.status(e.status || 500).json({ error: e.code || 'SERVER_ERROR', message: e.message }); }
+});
+router.post('/:id/contact-fix', authenticate, requireManagerOrStation, auditLog('member.contact_fix'), async (req, res) => {
+  try {
+    const { email, parentEmail, phone } = req.body || {};
+    const results = await require('../services/memberContactFixService').applyFix(req.params.id, { email, parentEmail, phone }, req.staff);
+    res.json({ success: true, results });
+  } catch (e) { res.status(e.status || 500).json({ error: e.code || 'SERVER_ERROR', message: e.message }); }
+});
+
 // ── PUT /members/:id - 更新會員資料 ─────────────────────────────
 router.put('/:id',
   authenticate,

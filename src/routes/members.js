@@ -1468,6 +1468,23 @@ router.post('/:id/contact-fix', authenticate, requireManagerOrStation, auditLog(
   } catch (e) { res.status(e.status || 500).json({ error: e.code || 'SERVER_ERROR', message: e.message }); }
 });
 
+// ── GET /members/:id/change-logs - 個資異動紀錄（會員自改姓名／生日／Email ＋ 櫃檯修正聯絡資料）──
+router.get('/:id/change-logs', authenticate, requireManagerOrStation, async (req, res) => {
+  try {
+    const db = getDb();
+    const [a, b] = await Promise.all([
+      db.collection('memberProfileChangeLogs').where('memberId', '==', req.params.id).get(),
+      db.collection('memberContactFixLogs').where('memberId', '==', req.params.id).get(),
+    ]);
+    const ms = (t) => (t && t.toDate ? t.toDate().getTime() : new Date(t || 0).getTime());
+    const rows = [
+      ...a.docs.map(d => { const x = d.data(); return { field: x.field, before: x.before ?? null, after: x.after ?? null, by: '會員本人', at: ms(x.at) }; }),
+      ...b.docs.map(d => { const x = d.data(); return { field: x.field, before: x.before ?? null, after: x.after ?? null, by: `櫃檯：${x.staffName || x.staffId || ''}`, at: ms(x.at) }; }),
+    ].sort((p, q) => q.at - p.at).slice(0, 100);
+    res.json({ logs: rows });
+  } catch (e) { res.status(500).json({ error: 'SERVER_ERROR', message: e.message }); }
+});
+
 // ── PUT /members/:id - 更新會員資料 ─────────────────────────────
 router.put('/:id',
   authenticate,

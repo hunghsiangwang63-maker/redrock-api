@@ -183,7 +183,8 @@ router.get('/my', authenticateAny, async (req, res) => {
     const memberId = req.member?.id;
     if (!memberId) return res.status(401).json({ error: 'UNAUTHORIZED' });
     const snap = await db.collection('teamApplications').where('memberId', '==', memberId).get();
-    const records = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    // 員工備註（staffNote 系列）是內部用，不回傳給會員
+    const records = snap.docs.map(d => { const { staffNote, staffNoteBy, staffNoteAt, ...rest } = d.data(); return { id: d.id, ...rest }; })
       .sort((a, b) => b.year - a.year);
     res.json({ records });
   } catch (err) { res.status(500).json({ error: 'SERVER_ERROR', message: err.message }); }

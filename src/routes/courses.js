@@ -1728,7 +1728,7 @@ router.put('/:courseId',
         'startDate', 'endDate', 'startTime', 'endTime', 'weekdays',
         'leaveDeadlineHours', 'maxLeaves', 'allowMakeup', 'makeupDeadlineDays', 'makeupDeadlineDate', 'handlingFeeRate', 'preStartFeeRate',
         'enrollOpenDate', 'alumniOpenDate', 'fullTermRenewalDiscount', 'alumniDiscount', 'renewalDeadline',
-        'fullTermRenewalDiscountEnabled', 'fullTermRenewalDiscountRate', 'alumniDiscountEnabled', 'alumniDiscountRate', 'earlyBirdDeadline', 'earlyBirdRate',
+        'fullTermRenewalDiscountEnabled', 'fullTermRenewalDiscountRate', 'alumniDiscountEnabled', 'alumniDiscountRate', 'lateJoinSurcharge', 'earlyBirdDeadline', 'earlyBirdRate',
         'teamOpenDate', 'generalOpenDate', 'teamPrice', 'partnerGymPrice',
         'teamIncludesEntry', 'generalIncludesEntry', 'partnerGymIncludesEntry',
         'skipSignature', 'collectGenderAge', 'enrollNoteLabel', 'enrollNoteRequired', 'refundTiers', 'teamDepositAmount',
@@ -1745,6 +1745,11 @@ router.put('/:courseId',
       if (updates.earlyBirdRate !== undefined && updates.earlyBirdRate !== null && updates.earlyBirdRate !== '' && !(Number(updates.earlyBirdRate) > 0 && Number(updates.earlyBirdRate) < 1)) {
         return res.status(400).json({ error: 'INVALID_EARLY_BIRD', message: '早鳥折扣必須在 1～99% 之間' });
       }
+      if (updates.lateJoinSurcharge === '') updates.lateJoinSurcharge = null;
+      if (updates.lateJoinSurcharge != null && !(Number(updates.lateJoinSurcharge) >= 1 && Number(updates.lateJoinSurcharge) <= 3)) {
+        return res.status(400).json({ error: 'INVALID_SURCHARGE', message: '插班加成係數必須在 1～3 之間（1＝不加成）' });
+      }
+      if (updates.lateJoinSurcharge != null) updates.lateJoinSurcharge = Number(updates.lateJoinSurcharge);
       if (updates.earlyBirdDeadline === '') updates.earlyBirdDeadline = null;
       if (updates.earlyBirdRate === '') updates.earlyBirdRate = null;
       // 梯次名稱/班別變更、週課調整單堂價、或上課時段變更（需比對是否真的改變才決定是否連動場次/報名）→ 讀一次現有文件

@@ -159,6 +159,8 @@ const createCourse = async ({ gymId, staffId, data }) => {
     // 早鳥優惠（週課；截止日含當天，與續報/舊生/隊員擇優不疊加）：兩欄皆有才啟用
     earlyBirdDeadline: /^\d{4}-\d{2}-\d{2}$/.test(data.earlyBirdDeadline || '') ? data.earlyBirdDeadline : null,
     earlyBirdRate: (Number(data.earlyBirdRate) > 0 && Number(data.earlyBirdRate) < 1) ? Number(data.earlyBirdRate) : null,
+    // 中途插班加成（週課；已上堂數超過一半才插班者，單堂費用 × 此係數）：null＝用預設 1.1，1＝不加成
+    lateJoinSurcharge: (Number(data.lateJoinSurcharge) >= 1 && Number(data.lateJoinSurcharge) <= 3) ? Number(data.lateJoinSurcharge) : null,
     renewalDeadline: data.renewalDeadline || null, // 續報截止日：兩種續報優惠皆只到此日（含當日）；空＝不限
     // 退費設定（null＝繼承班別）
     perSessionDeduction: data.perSessionDeduction ?? null,
@@ -2419,8 +2421,9 @@ const computeWeeklyCourseFee = (course, { completedCount, totalCount, alumni, is
   const remainingCount = totalCount - completedCount;
   // 插班加成（2027-01-02）：已上堂數「超過」總堂數一半才插班者，單堂費用 ×1.1（剛好一半不算）。
   // 折扣（續報／舊生／隊員／早鳥）都從加成後的 baseFee 再算；無限練習結束日與一般學員相同（課程層 unlimitedPracticeEnd，不因插班縮短）。
-  const LATE_JOIN_SURCHARGE = 1.1;
-  const pastHalf = isLateJoin && totalCount > 0 && completedCount * 2 > totalCount;
+  const cfgSur = Number(course.lateJoinSurcharge);
+  const LATE_JOIN_SURCHARGE = (course.lateJoinSurcharge != null && cfgSur >= 1 && cfgSur <= 3) ? cfgSur : 1.1; // 課程可自訂（lateJoinSurcharge），未設＝1.1
+  const pastHalf = isLateJoin && totalCount > 0 && completedCount * 2 > totalCount && LATE_JOIN_SURCHARGE > 1;
   const unitPrice = pastHalf ? pricePerSession * LATE_JOIN_SURCHARGE : pricePerSession;
   const baseFee = Math.round(unitPrice * (isLateJoin ? remainingCount : totalCount));
 
@@ -2459,7 +2462,7 @@ const computeWeeklyCourseFee = (course, { completedCount, totalCount, alumni, is
 
   // 單一計算過程文字，供管理員確認收款畫面／會員報名畫面顯示（例：「NT$8,400 × 90%（續報優惠）= NT$7,560」）
   let feeCalcNote = null;
-  const surchargeNote = pastHalf ? `中途插班（已上 ${completedCount}/${totalCount} 堂，超過一半）：單堂 NT$${pricePerSession.toLocaleString()} × 1.1 × ${remainingCount} 堂 = NT$${baseFee.toLocaleString()}；` : '';
+  const surchargeNote = pastHalf ? `中途插班（已上 ${completedCount}/${totalCount} 堂，超過一半）：單堂 NT$${pricePerSession.toLocaleString()} × ${LATE_JOIN_SURCHARGE} × ${remainingCount} 堂 = NT$${baseFee.toLocaleString()}；` : '';
   if (winner === 'renewal') {
     const label = renewalCandType === 'full_term_renewal' ? '續報優惠' : '舊生優惠';
     feeCalcNote = `NT$${baseFee.toLocaleString()} × ${Math.round(renewalCandRate * 100)}%（${label}）= NT$${fee.toLocaleString()}`;

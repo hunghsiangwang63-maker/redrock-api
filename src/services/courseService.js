@@ -2417,7 +2417,12 @@ const computeWeeklyCourseFee = (course, { completedCount, totalCount, alumni, is
   const pricePerSession = Number(course.pricePerSession) || 0;
   const isLateJoin = completedCount > 0;
   const remainingCount = totalCount - completedCount;
-  const baseFee = Math.round(pricePerSession * (isLateJoin ? remainingCount : totalCount));
+  // 插班加成（2027-01-02）：已上堂數「超過」總堂數一半才插班者，單堂費用 ×1.1（剛好一半不算）。
+  // 折扣（續報／舊生／隊員／早鳥）都從加成後的 baseFee 再算；無限練習結束日與一般學員相同（課程層 unlimitedPracticeEnd，不因插班縮短）。
+  const LATE_JOIN_SURCHARGE = 1.1;
+  const pastHalf = isLateJoin && totalCount > 0 && completedCount * 2 > totalCount;
+  const unitPrice = pastHalf ? pricePerSession * LATE_JOIN_SURCHARGE : pricePerSession;
+  const baseFee = Math.round(unitPrice * (isLateJoin ? remainingCount : totalCount));
 
   // 候選一：續報/舊生比率折扣（續報優先於舊生，互斥；皆從 baseFee 算）
   const renewalOpen = !course.renewalDeadline || today <= course.renewalDeadline;
@@ -2454,6 +2459,7 @@ const computeWeeklyCourseFee = (course, { completedCount, totalCount, alumni, is
 
   // 單一計算過程文字，供管理員確認收款畫面／會員報名畫面顯示（例：「NT$8,400 × 90%（續報優惠）= NT$7,560」）
   let feeCalcNote = null;
+  const surchargeNote = pastHalf ? `中途插班（已上 ${completedCount}/${totalCount} 堂，超過一半）：單堂 NT$${pricePerSession.toLocaleString()} × 1.1 × ${remainingCount} 堂 = NT$${baseFee.toLocaleString()}；` : '';
   if (winner === 'renewal') {
     const label = renewalCandType === 'full_term_renewal' ? '續報優惠' : '舊生優惠';
     feeCalcNote = `NT$${baseFee.toLocaleString()} × ${Math.round(renewalCandRate * 100)}%（${label}）= NT$${fee.toLocaleString()}`;
@@ -2469,8 +2475,10 @@ const computeWeeklyCourseFee = (course, { completedCount, totalCount, alumni, is
     feeCalcNote = (feeCalcNote || `NT$${baseFee.toLocaleString()}`) + '（同時符合多項優惠資格，依規定擇優、不疊加使用）';
   }
 
+  if (surchargeNote) feeCalcNote = surchargeNote + (feeCalcNote || `應繳 NT$${fee.toLocaleString()}`);
+
   return {
-    fee, baseFee,
+    fee, baseFee, lateJoinSurcharge: pastHalf ? LATE_JOIN_SURCHARGE : 1,
     renewalDiscount, renewalDiscountType, renewalRate,
     isTeam, teamApplied, teamDiscount,
     discountResult: teamApplied ? teamCand : { original: baseFee, discounted: baseFee, discount: 0, applied: false }, // 相容既有欄位名

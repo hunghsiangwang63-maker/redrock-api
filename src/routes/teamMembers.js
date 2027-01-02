@@ -273,9 +273,14 @@ router.put('/applications/:id', authenticate, requireManagerOrStation, async (re
     if (!snap.exists) return res.status(404).json({ error: 'NOT_FOUND' });
     const cur = snap.data();
 
-    const allowed = ['memberName', 'memberPhone', 'primaryGym', 'paymentAmount', 'expectedFee', 'paymentDate', 'bankLastFive', 'jerseySize', 'noJersey', 'jerseyReceived', 'paymentStatus', 'status'];
+    const allowed = ['memberName', 'memberPhone', 'primaryGym', 'paymentAmount', 'expectedFee', 'paymentDate', 'bankLastFive', 'jerseySize', 'noJersey', 'jerseyReceived', 'paymentStatus', 'status', 'staffNote'];
     const updates = { updatedAt: new Date() };
     allowed.forEach(f => { if (req.body[f] !== undefined) updates[f] = req.body[f]; });
+    if (updates.staffNote !== undefined) {
+      // 員工備註（會員看不到）：最多 1000 字；記錄最後編輯者與時間
+      updates.staffNote = String(updates.staffNote || '').slice(0, 1000);
+      if (updates.staffNote !== String(cur.staffNote || '')) { updates.staffNoteBy = req.staff.name || req.staff.id; updates.staffNoteAt = new Date(); }
+    }
     if (updates.paymentAmount !== undefined) updates.paymentAmount = Number(updates.paymentAmount) || 0;
     if (updates.expectedFee !== undefined) updates.expectedFee = Number(updates.expectedFee) || 0;
     await ref.update(updates);
